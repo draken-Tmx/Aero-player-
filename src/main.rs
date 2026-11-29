@@ -57,13 +57,29 @@ use psimple::Simple;
 use pulse::sample::{Format, Spec};
 
 //REPRODUCCION
+fn siguiente_aleatoria(actual: usize, total: usize) -> usize {
+    use rand::Rng;
 
+    if total <= 1 {
+        return actual;
+    }
+
+    let mut rng = rand::rng();
+    let mut siguiente = rng.random_range(0..total);
+
+    while siguiente == actual {
+        siguiente = rng.random_range(0..total);
+    }
+
+    siguiente
+}
 fn reproducir(
     ruta:String,
     activo:Arc<AtomicBool>,
     pausado:Arc<AtomicBool>,
     tx:mpsc::Sender<Vec<(f32,f32)>>,
     tx_progreso: mpsc::Sender<(f64, f64)>,
+    tx_fin: mpsc::Sender<()>,
 ){
     let mut muestras_fft: Vec<f32> = Vec::with_capacity(2048);
     let archivo=match File::open(&ruta){
@@ -150,7 +166,7 @@ fn reproducir(
         Ok(audio) => audio,
         Err(_) => return,
     };
-
+    let mut termino_normal = false;
     while activo.load(Ordering::Relaxed) {
         while pausado.load(Ordering::Relaxed)
             && activo.load(Ordering::Relaxed)
@@ -162,7 +178,10 @@ fn reproducir(
         }
         let paquete = match formato.next_packet() {
             Ok(paquete) => paquete,
-            Err(_) => break,
+            Err(_) => {
+                termino_normal=true;
+                break;
+            }
         };
 
         if paquete.track_id() != id_pista {
@@ -221,6 +240,9 @@ fn reproducir(
             }
 
     let _ = audio.drain();
+    if termino_normal && activo.load(Ordering::Relaxed){
+        let _=tx_fin.send(());
+    }
     activo.store(false, Ordering::Relaxed);
 }
 
@@ -233,14 +255,32 @@ fn main() -> io::Result<()> {
     let mut biblioteca: Vec<String> = Vec::new();
 
     for cancion in canciones {
-        let cancion = cancion?;
+    let cancion = cancion?;
 
-        if cancion.file_type()?.is_file() {
-            biblioteca.push(
-                cancion.file_name().to_string_lossy().to_string()
-            );
-        }
+    if !cancion.file_type()?.is_file() {
+        continue;
     }
+
+    let ruta = cancion.path();
+
+    let extension = ruta
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+
+    let formatos = [
+        "mp3", "flac", "wav", "ogg",
+        "opus", "m4a", "aac", "aiff",
+        "alac", "ape", "mp2",
+    ];
+
+    if formatos.contains(&extension.as_str()) {
+        biblioteca.push(
+            cancion.file_name().to_string_lossy().to_string()
+        );
+    }
+}
 
     biblioteca.sort();
 
@@ -256,6 +296,8 @@ fn main() -> io::Result<()> {
     let mut run = true;
     let mut seleccion: usize = 0;
     let mut inicio_lista: usize = 0;
+    let mut aleatorio = false;
+    let mut automatico = false;
 
     let mut portada_estado: Option<StatefulProtocol> = None;
 
@@ -265,10 +307,12 @@ fn main() -> io::Result<()> {
     let mut audio_pausado: Option<Arc<AtomicBool>> = None;
     let (tx, rx) = mpsc::channel::<Vec<(f32, f32)>>();
     let (tx_progreso, rx_progreso) = mpsc::channel::<(f64, f64)>();
+    let (tx_fin, rx_fin) = mpsc::channel::<()>();
     let mut tiempo_actual = 0.0;
     let mut duracion_total = 0.0;
     let mut espectro_actual: Vec<(f32, f32)> = Vec::new();
     let mut alturas_suaves: Vec<f32> = Vec::new();
+    let mut alto_biblioteca = 0usize;
 
     while run {
         while let Ok(espectro) = rx.try_recv() {
@@ -279,6 +323,63 @@ fn main() -> io::Result<()> {
             tiempo_actual=actual;
             duracion_total=total;
         }
+            if rx_fin.try_recv().is_ok() && automatico && !biblioteca.is_empty() {
+              seleccion = if aleatorio{
+                 siguiente_aleatoria(seleccion,biblioteca.len())
+            }else{
+               (seleccion + 1) % biblioteca.len()
+            };
+
+            let ruta = format!("{}/{}", ruta_musica, biblioteca[seleccion]);
+            nombre_actual = biblioteca[seleccion].clone();
+
+            tiempo_actual = 0.0;
+            duracion_total = 0.0;
+
+            if let Some(activo) = audio_activo.take() {
+                activo.store(false, Ordering::Relaxed);
+            }
+
+            audio_pausado = None;
+
+            let activo = Arc::new(AtomicBool::new(true));
+            let pausado = Arc::new(AtomicBool::new(false));
+
+            let activo_hilo = Arc::clone(&activo);
+            let pausado_hilo = Arc::clone(&pausado);
+
+            audio_activo = Some(activo);
+            audio_pausado = Some(pausado);
+
+            let tx_audio = tx.clone();
+            let tx_progreso_audio = tx_progreso.clone();
+            let tx_fin_audio = tx_fin.clone();
+            let ruta_audio = ruta.clone();
+
+            std::thread::spawn(move || {
+                reproducir(
+                    ruta_audio,
+                    activo_hilo,
+                    pausado_hilo,
+                    tx_audio,
+                    tx_progreso_audio,
+                    tx_fin_audio,
+                );
+            });
+
+            portada_estado = None;
+
+            if let Ok(archivo) = read_from_path(&ruta) {
+                if let Some(tag) = archivo.primary_tag() {
+                    if let Some(portada) = tag.pictures().first() {
+                        if let Ok(imagen) = image::load_from_memory(portada.data()) {
+                            portada_estado = Some(picker.new_resize_protocol(imagen));
+                        }
+                    }
+                }
+            }
+        }
+        
         terminal.draw(|f| {
             let mut texto_biblioteca = String::new();
 
@@ -318,11 +419,12 @@ fn main() -> io::Result<()> {
                 .constraints([
                     Constraint::Length(1),
                     Constraint::Min(8),
-                    Constraint::Length(7),
+                    Constraint::Length(10),
                     Constraint::Length(3),
                     Constraint::Length(1),
                 ])
                 .split(dentro);
+            alto_biblioteca = secciones[2].height.saturating_sub(2) as usize;
 
             // MENU SUPERIOR
 
@@ -385,7 +487,7 @@ fn main() -> io::Result<()> {
                         .bg(Color::Rgb(20, 35, 65))
                 );
 
-            f.render_widget(contenido_biblioteca, paneles[0]);
+            f.render_widget(contenido_biblioteca, secciones[2]);
 
             // REPRODUCTOR
 
@@ -399,9 +501,9 @@ fn main() -> io::Result<()> {
             let partes_reproductor=Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
-                    Constraint::Percentage(85),
+                    Constraint::Min(1),
                     Constraint::Length(3),
-                    Constraint::Length(1),
+                    Constraint::Length(2),
                 ])
                 .split(area_reproductor);
 
@@ -425,20 +527,18 @@ fn main() -> io::Result<()> {
                 f.render_widget(cancion, partes_reproductor[0]);
             }
             let informacion = Paragraph::new(vec![
-                Line::from(
-                    nombre_actual.as_str()
-                ),
+                Line::from(nombre_actual.as_str()),
                 Line::from("AERO PLAYER  |  REPRODUCIENDO"),
+                Line::from(format!(
+                    "ALEATORIO: {}  |  AUTOMÁTICO: {}",
+                    if aleatorio { "ON" } else { "OFF" },
+                    if automatico { "ON" } else { "OFF" },
+                )),
             ])
-            .style(
-                Style::default().fg(Color::Cyan)
-            )
+            .style(Style::default().fg(Color::Cyan))
             .alignment(Alignment::Center);
 
-            f.render_widget(
-                informacion,
-                partes_reproductor[1],
-            );
+            f.render_widget(informacion, partes_reproductor[1]);
             let segundos_actual = tiempo_actual as u64;
             let segundos_total = duracion_total as u64;
 
@@ -493,9 +593,9 @@ fn main() -> io::Result<()> {
                 Style::default().fg(Color::Cyan)
             );
 
-        let area_wave = wave.inner(secciones[2]);
+        let area_wave = wave.inner(paneles[0]);
 
-        f.render_widget(wave, secciones[2]);
+        f.render_widget(wave, paneles[0]);
 
         let niveles = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
 
@@ -509,6 +609,12 @@ fn main() -> io::Result<()> {
                 alturas_suaves = vec![0.0; cantidad];
             }
 
+            let maximo = espectro_actual
+                .iter()
+                .map(|(_, valor)| valor.abs())
+                .fold(0.0_f32, f32::max)
+                .max(0.000001);
+
             for i in 0..cantidad {
                 let inicio = i * espectro_actual.len() / cantidad;
                 let fin = ((i + 1) * espectro_actual.len() / cantidad)
@@ -520,8 +626,10 @@ fn main() -> io::Result<()> {
                     .map(|(_, valor)| valor.abs())
                     .fold(0.0_f32, f32::max);
 
-                let objetivo = (pico * 1200.0).sqrt()
-                    .clamp(0.0, altura as f32);
+                let normalizado = (pico / maximo).clamp(0.0, 1.0);
+
+                let objetivo = ((normalizado * 3.0).sqrt() * altura as f32)
+                   .clamp(0.0, altura as f32);
 
                 alturas_suaves[i] =
                     alturas_suaves[i] * 0.65 + objetivo * 0.35;
@@ -548,14 +656,14 @@ fn main() -> io::Result<()> {
             // CONTROLES
 
             let controles = Paragraph::new(
-                "  J=> Retroceder    K=> Bajar   i=> Subir   L=> Siguiente"
+                "  J=> Retroceder    K=> Bajar   i=> Subir    L=> Siguiente      R=> Aleatorio     A=> Automatico"
             )
             .style(
                 Style::default()
                     .fg(Color::White)
                     .bg(Color::Rgb(35, 65, 110))
             )
-            .alignment(Alignment::Center);
+            .alignment(Alignment::Left);
 
             f.render_widget(controles, secciones[3]);
 
@@ -603,8 +711,8 @@ fn main() -> io::Result<()> {
                     if seleccion < biblioteca.len().saturating_sub(1) {
                         seleccion += 1;
 
-                        if seleccion >= inicio_lista + 10 {
-                            inicio_lista = seleccion -9;
+                        if seleccion >= inicio_lista + alto_biblioteca {
+                            inicio_lista = seleccion +1 -alto_biblioteca;
                         }
                     }
                 }
@@ -615,7 +723,17 @@ fn main() -> io::Result<()> {
                             let estado=pausado.load(Ordering::Relaxed);
                             pausado.store(!estado,Ordering::Relaxed);
                         }
-                    }
+                }
+
+                KeyCode::Char('a')=>{
+                        automatico=!automatico;
+                }
+
+
+                KeyCode::Char('r')=>{
+                        aleatorio=!aleatorio;
+                }
+
 
                 KeyCode::Enter | KeyCode::Char('j') | KeyCode::Char('l') | KeyCode::Char('L') => {
                         if biblioteca.is_empty() {
@@ -638,10 +756,14 @@ fn main() -> io::Result<()> {
                             }
                             // SIGUIENTE
                             KeyCode::Char('l') | KeyCode::Char('L') => {
-                                seleccion = (seleccion + 1) % biblioteca.len();
+                                seleccion = if aleatorio{
+                                    siguiente_aleatoria(seleccion,biblioteca.len())
+                                }else{
+                                   (seleccion+1)%biblioteca.len()
+                                };
 
-                                if seleccion < inicio_lista {
-                                    inicio_lista = seleccion;
+                                if seleccion >=inicio_lista+ alto_biblioteca{
+                                    inicio_lista = seleccion+1-alto_biblioteca;
                                 } else if seleccion >= inicio_lista + 10 {
                                     inicio_lista = seleccion - 9;
                                 }
@@ -677,10 +799,11 @@ fn main() -> io::Result<()> {
                     let ruta_audio=ruta.clone();
                     let tx_audio=tx.clone();
                     let tx_progreso_audio=tx_progreso.clone();
+                    let tx_fin_audio = tx_fin.clone();
 
 
                     std::thread::spawn(move || {
-                        reproducir(ruta_audio,activo_hilo, pausado_hilo,tx_audio,tx_progreso_audio);
+                        reproducir(ruta_audio,activo_hilo, pausado_hilo,tx_audio,tx_progreso_audio,tx_fin_audio);
                     });
 
                     // CARGAR PORTADA

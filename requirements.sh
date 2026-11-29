@@ -68,6 +68,7 @@ case "$OS" in
         check_package pkg-config
         check_package pulseaudio
         check_package git
+        check_package chafa
         ;;
 
     debian)
@@ -78,6 +79,7 @@ case "$OS" in
         check_package pkg-config
         check_package libpulse-dev
         check_package git
+        check_package libchafa-dev
         ;;
 
     arch)
@@ -88,6 +90,7 @@ case "$OS" in
         check_package pkgconf
         check_package libpulse
         check_package git
+        check_package chafa
         ;;
 esac
 

@@ -19,6 +19,7 @@ dependencies = [
  "libpulse-binding",
  "libpulse-simple-binding",
  "lofty",
+ "rand 0.9.5",
  "ratatui",
  "ratatui-image",
  "serde",
