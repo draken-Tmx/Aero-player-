@@ -740,7 +740,7 @@ fn main() -> io::Result<()> {
             // CONTROLES
 
             let controles = Paragraph::new(
-                "  J=> Retroceder    K=> Bajar   i=> Subir    L=> Siguiente      R=> Aleatorio     A=> Automatico"
+                "  J=> Retroceder K=> Bajar i=> Subir L=> Siguiente R=> Aleatorio A=> Automatico"
             )
             .style(
                 Style::default()
@@ -754,7 +754,7 @@ fn main() -> io::Result<()> {
             // BARRA INFERIOR
 
             let estado = Paragraph::new(
-                " Aero Player  |  draken  |  Presiona Q para salir "
+                " Aero Player  |  draken  |  Presiona Q para salir | Enter para seleccionar"
             )
             .style(
                 Style::default().fg(Color::Gray)
