@@ -615,11 +615,7 @@ fn main() -> io::Result<()> {
             let informacion = Paragraph::new(vec![
                 Line::from(nombre_actual.as_str()),
                 Line::from("AERO PLAYER  |  REPRODUCIENDO"),
-                Line::from(format!(
-                    "ALEAT:{}  |  AUTO:{}",
-                    if aleatorio { "ON" } else { "OFF" },
-                    if automatico { "ON" } else { "OFF" },
-                )),
+                
             ])
             .style(Style::default().fg(color_portada))
             .alignment(Alignment::Center);
