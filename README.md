@@ -19,7 +19,7 @@ Reproductor de música para terminal desarrollado en Rust. Cuenta con una interf
 |---|---|---|
 | Termux (Android) | ARM64 | Probado |
 | Debian / Ubuntu | x86_64 / ARM64 | Pendiente de pruebas |
-| Arch Linux | x86_64 / ARM64 | Pendiente de pruebas |
+| Arch Linux | x86_64 / ARM64 | Probado |
 
 ## Requisitos
 
@@ -70,6 +70,10 @@ chmod +x install.sh
 
 - La primera vez Aero-player solicitara la ruta de tu carpeta de musica.
 - La configuracion se guarda para siempre.
+
+- Si compilaste mediante `./install.sh` puedes actualizar el programa ejecutando: 
+
+`aero-update`
 
 ## Compilacion manual
 
