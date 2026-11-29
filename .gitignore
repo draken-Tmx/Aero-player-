@@ -1,0 +1,7 @@
+/target/
+config.json
+*.log
+*.tmp
+
+*.swp
+*.swo

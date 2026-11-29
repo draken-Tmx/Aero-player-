@@ -1,0 +1,82 @@
+# Aero Player
+
+Reproductor de música para terminal desarrollado en Rust. Cuenta con una interfaz interactiva (TUI), reproducción de audio, visualización de espectro y carátulas de álbumes.
+
+## Características
+
+- Interfaz interactiva para terminal.
+- Reproducción de archivos de audio.
+- Biblioteca musical.
+- Visualización de espectro de audio.
+- Carátulas de álbumes.
+- Barra de progreso y duración de pistas.
+- Controles de reproducción y pausa.
+- Configuración persistente de la biblioteca musical.
+
+## Compatibilidad
+
+| Sistema | Arquitectura | Estado |
+|---|---|---|
+| Termux (Android) | ARM64 | Probado |
+| Debian / Ubuntu | x86_64 / ARM64 | Pendiente de pruebas |
+| Arch Linux | x86_64 / ARM64 | Pendiente de pruebas |
+
+## Requisitos
+
+- Conexión a internet.
+- Git.
+- Permisos para instalar paquetes.
+- Rust y Cargo.
+- Entorno compatible con PulseAudio.
+
+El instalador comprueba e instala las dependencias necesarias.
+
+## Instalación
+
+### Termux (Android)
+
+```bash
+pkg update
+pkg install git
+termux-setup-storage
+git clone <URL_DEL_REPOSITORIO>
+cd aero-player
+chmod +x install.sh
+./install.sh
+
+## Debian/Ubuntu
+
+sudo apt install git
+git clone <URL_DEL_REPOSITORIO>
+cd aero-player
+chmod +x install.sh
+./install.sh
+
+## Arch Linux
+
+sudo pacman -S git
+git clone <URL_DEL_REPOSITORIO>
+cd aero-player
+chmod +x install.sh
+./install.sh
+
+
+## USO 
+
+- Una vez instalado, ejecuta:
+
+aero-player
+
+- La primera vez Aero-player solicitara la ruta de tu carpeta de musica.
+- La configuracion se guarda para siempre.
+
+## Compilacion manual
+
+cargo build --release
+
+## El ejecutable estara disponible en: 
+
+target/release/aero-player
+
+
+Aero-player se encuentra en desarrollo y con el tiempo se iran agregando mas funciones.
