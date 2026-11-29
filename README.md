@@ -59,24 +59,28 @@ git clone <URL_DEL_REPOSITORIO>
 cd aero-player
 chmod +x install.sh
 ./install.sh
+``````
 
 
 ## USO 
 
 - Una vez instalado, ejecuta:
 
-aero-player
+`aero-player`
 
-- "La primera vez Aero-player solicitara la ruta de tu carpeta de musica."
-- "La configuracion se guarda para siempre."
+- La primera vez Aero-player solicitara la ruta de tu carpeta de musica.
+- La configuracion se guarda para siempre.
 
 ## Compilacion manual
 
-cargo build --release
+`cargo build --release`
 
 ## El ejecutable estara disponible en: 
 
-target/release/aero-player
+`target/release/aero-player`
 
 
- "Aero-player se encuentra en desarrollo y con el tiempo se iran agregando mas funciones."
+- Aero-player se encuentra en desarrollo y con el tiempo se iran agregando mas funciones.
+
+
+- draken-Tmx
