@@ -327,7 +327,7 @@ fn main() -> io::Result<()> {
             // MENU SUPERIOR
 
             let menu = Paragraph::new(
-                " Archivo   Ver   Reproducir   Herramientas   Ayuda"
+                " "
             )
             .style(
                 Style::default()
@@ -562,7 +562,7 @@ fn main() -> io::Result<()> {
             // BARRA INFERIOR
 
             let estado = Paragraph::new(
-                " Aero Player  |  Listo  |  Presiona Q para salir "
+                " Aero Player  |  draken  |  Presiona Q para salir "
             )
             .style(
                 Style::default().fg(Color::Gray)
