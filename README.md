@@ -31,6 +31,13 @@ Reproductor de música para terminal desarrollado en Rust. Cuenta con una interf
 
 El instalador comprueba e instala las dependencias necesarias.
 
+## Temas dinamicos
+
+<p align="center">
+  <img src="assets/screenshots/theme-dark.jpg" width="48%">
+  <img src="assets/screenshots/theme-custom.jpg" width="48%">
+</p>
+
 ## Instalación
 
 ### Termux (Android)
