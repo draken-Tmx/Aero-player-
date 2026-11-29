@@ -12,6 +12,7 @@ Reproductor de música para terminal desarrollado en Rust. Cuenta con una interf
 - Barra de progreso y duración de pistas.
 - Controles de reproducción y pausa.
 - Configuración persistente de la biblioteca musical.
+- Tema dinamico
 
 ## Compatibilidad
 
