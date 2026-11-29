@@ -151,3 +151,52 @@ echo "Reiniciá la terminal y ejecutá:"
 echo "aero-player"
 echo "------------------------------"
 
+# Instalar build
+echo ""
+echo "Instalando Aero Update..."
+
+UPDATE_DIR="$HOME/.local/share/aero-player"
+
+mkdir -p "$UPDATE_DIR"
+printf '%s\n' "$PROJECT_DIR" > "$UPDATE_DIR/source-path"
+
+cat > "$INSTALL_DIR/aero-update" <<'EOF'
+#!/bin/sh
+
+set -eu
+
+UPDATE_DIR="$HOME/.local/share/aero-player"
+PROJECT_DIR=$(cat "$UPDATE_DIR/source-path")
+
+echo "------------------------------"
+echo "        AERO UPDATE"
+echo "------------------------------"
+
+if ! command -v git >/dev/null 2>&1; then
+    echo "Error: Git no está instalado."
+    exit 1
+fi
+
+if ! git -C "$PROJECT_DIR" pull --ff-only; then
+    echo "Error al descargar actualizaciones."
+    exit 1
+fi
+
+echo "Comprobando dependencias..."
+sh "$PROJECT_DIR/requirements.sh"
+
+echo "Compilando nueva versión..."
+cargo build --release \
+    --manifest-path "$PROJECT_DIR/Cargo.toml" \
+    --bin aero-player
+
+echo "Instalando actualización..."
+
+cp "$PROJECT_DIR/target/release/aero-player" \
+   "$HOME/.local/bin/aero-player"
+
+echo "Aero Player actualizado correctamente."
+EOF
+echo "Comando oara Actualizar: aero-update"
+chmod +x "$INSTALL_DIR/aero-update"
+
