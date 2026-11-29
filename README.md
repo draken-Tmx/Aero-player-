@@ -67,8 +67,8 @@ chmod +x install.sh
 
 aero-player
 
-- La primera vez Aero-player solicitara la ruta de tu carpeta de musica.
-- La configuracion se guarda para siempre.
+- "La primera vez Aero-player solicitara la ruta de tu carpeta de musica."
+- "La configuracion se guarda para siempre."
 
 ## Compilacion manual
 
@@ -79,4 +79,4 @@ cargo build --release
 target/release/aero-player
 
 
-Aero-player se encuentra en desarrollo y con el tiempo se iran agregando mas funciones.
+ "Aero-player se encuentra en desarrollo y con el tiempo se iran agregando mas funciones."
