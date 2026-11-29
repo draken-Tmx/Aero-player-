@@ -449,15 +449,17 @@ fn main() -> io::Result<()> {
 
             // MENU SUPERIOR
 
-            let menu = Paragraph::new(
-                " "
-            )
+            let menu = Paragraph::new(format!(
+                "ALEATORIO: {}  |  AUTOMÁTICO: {} ",
+                if aleatorio { "ON" } else { "OFF" },
+                if automatico { "ON" } else { "OFF" },
+            ))
             .style(
                 Style::default()
                     .fg(color_portada)
                     .bg(Color::Black)
-            );
-
+            )
+            .alignment(Alignment::Left);
             f.render_widget(menu, secciones[0]);
 
             // PANEL CENTRAL
@@ -530,7 +532,7 @@ fn main() -> io::Result<()> {
                 .constraints([
                     Constraint::Length(18),
                     Constraint::Min(14),
-                    Constraint::Length(2),
+                    Constraint::Length(3),
                     Constraint::Length(1),
                 ])
                 .split(area_reproductor);
@@ -614,7 +616,7 @@ fn main() -> io::Result<()> {
                 Line::from(nombre_actual.as_str()),
                 Line::from("AERO PLAYER  |  REPRODUCIENDO"),
                 Line::from(format!(
-                    "ALEATORIO: {}  |  AUTOMÁTICO: {}",
+                    "ALEAT:{}  |  AUTO:{}",
                     if aleatorio { "ON" } else { "OFF" },
                     if automatico { "ON" } else { "OFF" },
                 )),
@@ -740,7 +742,8 @@ fn main() -> io::Result<()> {
             // CONTROLES
 
             let controles = Paragraph::new(
-                "  J=> Retroceder K=> Bajar i=> Subir L=> Siguiente R=> Aleatorio A=> Automatico"
+                "  J=> Retroceder K=> Bajar i=> Subir L=> Siguiente R=> Aleatorio 
+                A=> Automatico"
             )
             .style(
                 Style::default()
