@@ -2,7 +2,7 @@
 // IMPORTS
 mod config;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration,Instant};
 use spectrum_analyzer::{
     samples_fft_to_spectrum,
     FrequencyLimit,
@@ -55,6 +55,13 @@ use symphonia::default::get_probe;
 
 use psimple::Simple;
 use pulse::sample::{Format, Spec};
+
+struct Gota {
+    x: u16,
+    y: f32,
+    velocidad: f32,
+    longitud: u16,
+}
 
 //REPRODUCCION
 fn siguiente_aleatoria(actual: usize, total: usize) -> usize {
@@ -300,6 +307,7 @@ fn main() -> io::Result<()> {
     let mut automatico = false;
 
     let mut portada_estado: Option<StatefulProtocol> = None;
+    let mut color_portada = Color::White;
 
     let mut nombre_actual = String::from("Sin reproducción");
 
@@ -313,6 +321,8 @@ fn main() -> io::Result<()> {
     let mut espectro_actual: Vec<(f32, f32)> = Vec::new();
     let mut alturas_suaves: Vec<f32> = Vec::new();
     let mut alto_biblioteca = 0usize;
+    let mut gotas: Vec<Gota> = Vec::new();
+    let mut ultimo_frame = Instant::now();
 
     while run {
         while let Ok(espectro) = rx.try_recv() {
@@ -373,6 +383,17 @@ fn main() -> io::Result<()> {
                 if let Some(tag) = archivo.primary_tag() {
                     if let Some(portada) = tag.pictures().first() {
                         if let Ok(imagen) = image::load_from_memory(portada.data()) {
+                            let mut colores = std::collections::HashMap::new();
+
+                            for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels() {
+                                let color = (pixel[0], pixel[1], pixel[2]);
+                                *colores.entry(color).or_insert(0usize) += 1;
+                            }
+
+                            if let Some((&(r, g, b), _)) = colores.iter().max_by_key(|(_, cantidad)| *cantidad) {
+                                color_portada = Color::Rgb(r, g, b);
+                            }
+
                             portada_estado = Some(picker.new_resize_protocol(imagen));
                         }
                     }
@@ -405,10 +426,10 @@ fn main() -> io::Result<()> {
             let ventana = Block::default()
                 .title(" Aero Player ")
                 .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Cyan))
+                .border_style(Style::default().fg(color_portada))
                 .style(
                     Style::default()
-                        .bg(Color::Rgb(15, 25, 50))
+                        .bg(Color::Black)
                 );
 
             let dentro = ventana.inner(area);
@@ -433,8 +454,8 @@ fn main() -> io::Result<()> {
             )
             .style(
                 Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Rgb(35, 65, 110))
+                    .fg(color_portada)
+                    .bg(Color::Black)
             );
 
             f.render_widget(menu, secciones[0]);
@@ -454,10 +475,12 @@ fn main() -> io::Result<()> {
             let bloque_biblioteca = Block::default()
                 .title(" Biblioteca ")
                 .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Cyan))
+                .border_style(Style::default().fg(color_portada))
                 .style(
                     Style::default()
-                        .bg(Color::Rgb(20, 35, 65))
+                        .fg(Color::White)
+                        .bg(Color::Black)
+                        
                 );
 
             let items: Vec<ListItem> = biblioteca
@@ -469,13 +492,17 @@ fn main() -> io::Result<()> {
                         ListItem::new(format!("› {}", cancion))
                             .style(
                                 Style::default()
-                                    .fg(Color::White)
-                                    .bg(Color::Rgb(45, 65, 110))
+                                    .fg(Color::Black)
+                                    .bg(color_portada)
                                     .add_modifier(Modifier::BOLD)
                             )
                     } else {
                         ListItem::new(format!("  {}", cancion))
-                            .style(Style::default().fg(Color::White))
+                            .style(
+                                Style::default()
+                                    .fg(Color::White)
+                                    .bg(Color::Black)
+                            )
                     }
                 })
                 .collect();
@@ -484,7 +511,7 @@ fn main() -> io::Result<()> {
                 .block(bloque_biblioteca)
                 .style(
                     Style::default()
-                        .bg(Color::Rgb(20, 35, 65))
+                        .bg(Color::Black)
                 );
 
             f.render_widget(contenido_biblioteca, secciones[2]);
@@ -494,37 +521,94 @@ fn main() -> io::Result<()> {
             let reproductor = Block::default()
                 .title(" Reproduciendo ")
                 .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Cyan));
+                .border_style(Style::default().fg(color_portada));
 
             let area_reproductor =
                 reproductor.inner(paneles[1]);
             let partes_reproductor=Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
-                    Constraint::Min(1),
-                    Constraint::Length(3),
+                    Constraint::Length(18),
+                    Constraint::Min(14),
                     Constraint::Length(2),
+                    Constraint::Length(1),
                 ])
                 .split(area_reproductor);
 
             f.render_widget(reproductor, paneles[1]);
 
+            // PORTADA
+            // PORTADA
             if let Some(portada) = portada_estado.as_mut() {
                 f.render_stateful_widget(
                     StatefulImage::default(),
                     partes_reproductor[0],
                     portada,
                 );
-            } else {
-                let cancion = Paragraph::new(
-                    "\n\n       Selecciona una canción"
-                )
-                .style(
-                    Style::default().fg(Color::White)
-                )
-                .alignment(Alignment::Center);
+            }
+            // LLUVIA DIGITAL
+            let mut area_lluvia = partes_reproductor[1];
+            area_lluvia.y = area_lluvia.y.saturating_sub(2);
+            area_lluvia.height = area_lluvia.height.saturating_add(2);
+            let ancho = area_lluvia.width;
+            let alto = area_lluvia.height;
 
-                f.render_widget(cancion, partes_reproductor[0]);
+            if gotas.len() != ancho as usize {
+                gotas = (0..ancho)
+                    .map(|x| Gota {
+                        x,
+                        y: -((x as f32 * 7.0) % alto.max(1) as f32),
+                        velocidad: 0.4 + ((x * 13 % 12) as f32 / 10.0),
+                        longitud: 4 + (x * 7 % 10),
+                    })
+                    .collect();
+            }
+
+            if ultimo_frame.elapsed() >= Duration::from_millis(50) {
+                for gota in &mut gotas {
+                    gota.y += gota.velocidad;
+
+                    if gota.y - gota.longitud as f32 > alto as f32 {
+                        gota.y = -(gota.longitud as f32);
+                    }
+                }
+
+                ultimo_frame = Instant::now();
+            }
+
+            for gota in &gotas {
+                for parte in 0..gota.longitud {
+                    let fila = gota.y as i32 - parte as i32;
+
+                    if fila >= 0 && fila < alto as i32 {
+                        let x = area_lluvia.x + gota.x;
+                        let y = area_lluvia.y + fila as u16;
+
+                        let caracter = match (gota.x + fila as u16 + parte) % 17 {
+                            0 => 'A',
+                            1 => 'E',
+                            2 => 'R',
+                            3 => 'O',
+                            4 => '1',
+                            5 => '0',
+                            _ => '·',
+                        };
+
+                        let estilo = if parte == 0 {
+                            Style::default()
+                                .fg(Color::White)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default()
+                                .fg(color_portada)
+                                .add_modifier(Modifier::DIM)
+                        };
+
+                        let celda = &mut f.buffer_mut()[(x, y)];
+                        celda.set_symbol(&caracter.to_string());
+                        celda.set_style(estilo);
+                    }
+                }
             }
             let informacion = Paragraph::new(vec![
                 Line::from(nombre_actual.as_str()),
@@ -535,10 +619,10 @@ fn main() -> io::Result<()> {
                     if automatico { "ON" } else { "OFF" },
                 )),
             ])
-            .style(Style::default().fg(Color::Cyan))
+            .style(Style::default().fg(color_portada))
             .alignment(Alignment::Center);
 
-            f.render_widget(informacion, partes_reproductor[1]);
+            f.render_widget(informacion, partes_reproductor[2]);
             let segundos_actual = tiempo_actual as u64;
             let segundos_total = duracion_total as u64;
 
@@ -555,7 +639,7 @@ fn main() -> io::Result<()> {
             );
 
             let ancho_barra =
-                (partes_reproductor[2].width as usize).saturating_sub(16);
+                (partes_reproductor[3].width as usize).saturating_sub(16);
 
             let proporcion = if duracion_total > 0.0 {
                 (tiempo_actual / duracion_total).clamp(0.0, 1.0)
@@ -579,10 +663,10 @@ fn main() -> io::Result<()> {
             );
 
             let progreso = Paragraph::new(texto_progreso)
-                .style(Style::default().fg(Color::Cyan))
+                .style(Style::default().fg(color_portada))
                 .alignment(Alignment::Center);
 
-            f.render_widget(progreso, partes_reproductor[2]);
+            f.render_widget(progreso, partes_reproductor[3]);
 
             // VISUALIZADOR 
 
@@ -590,7 +674,7 @@ fn main() -> io::Result<()> {
             .title(" AUDIO VISUALIZER ")
             .borders(Borders::ALL)
             .border_style(
-                Style::default().fg(Color::Cyan)
+                Style::default().fg(color_portada)
             );
 
         let area_wave = wave.inner(paneles[0]);
@@ -648,7 +732,7 @@ fn main() -> io::Result<()> {
             }
         }
         let visualizador = Paragraph::new(filas.join("\n"))
-            .style(Style::default().fg(Color::Cyan))
+            .style(Style::default().fg(color_portada))
             .alignment(Alignment::Center);
 
         f.render_widget(visualizador, area_wave);
@@ -661,7 +745,7 @@ fn main() -> io::Result<()> {
             .style(
                 Style::default()
                     .fg(Color::White)
-                    .bg(Color::Rgb(35, 65, 110))
+                    .bg(Color::Black)
             )
             .alignment(Alignment::Left);
 
@@ -808,16 +892,25 @@ fn main() -> io::Result<()> {
 
                     // CARGAR PORTADA
 
-                    portada_estado = None;
+                    color_portada = Color::White;
 
                     if let Ok(archivo) = read_from_path(&ruta) {
                         if let Some(tag) = archivo.primary_tag() {
                             if let Some(portada) = tag.pictures().first() {
-                                let datos = portada.data();
+                                if let Ok(imagen) = image::load_from_memory(portada.data()) {
+                                    let mut colores = std::collections::HashMap::new();
 
-                                if let Ok(imagen) =
-                                    image::load_from_memory(datos)
-                                {
+                                    for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels() {
+                                        let color = (pixel[0], pixel[1], pixel[2]);
+                                        *colores.entry(color).or_insert(0usize) += 1;
+                                    }
+
+                                    if let Some((&(r, g, b), _)) =
+                                        colores.iter().max_by_key(|(_, cantidad)| *cantidad)
+                                    {
+                                        color_portada = Color::Rgb(r, g, b);
+                                    }
+
                                     portada_estado = Some(
                                         picker.new_resize_protocol(imagen)
                                     );
