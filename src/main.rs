@@ -310,6 +310,9 @@ fn main() -> io::Result<()> {
     let mut color_portada = Color::White;
 
     let mut nombre_actual = String::from("Nothing Playing");
+    let mut nombre_anterior_titulo = String::new();
+    let mut desplazamiento_titulo: usize = 0;
+    let mut ultimo_movimiento_titulo = Instant::now();
 
     let mut audio_activo: Option<Arc<AtomicBool>> = None;
     let mut audio_pausado: Option<Arc<AtomicBool>> = None;
@@ -459,7 +462,7 @@ fn main() -> io::Result<()> {
                     .fg(color_portada)
                     .bg(Color::Black)
             )
-            .alignment(Alignment::Left);
+            .alignment(Alignment::Right);
             f.render_widget(menu, secciones[0]);
 
             // PANEL CENTRAL
@@ -520,38 +523,42 @@ fn main() -> io::Result<()> {
 
             // REPRODUCTOR
 
-            let reproductor = Block::default()
-                .title(" Now Playing")
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(color_portada));
-
-            let area_reproductor =
-                reproductor.inner(paneles[1]);
-            let partes_reproductor=Layout::default()
+            let partes_reproductor = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
-                    Constraint::Length(18),
-                    Constraint::Min(14),
-                    Constraint::Length(3),
-                    Constraint::Length(1),
+                    Constraint::Length(14),
+                    Constraint::Min(8),
+                    Constraint::Length(5),
                 ])
-                .split(area_reproductor);
-
-            f.render_widget(reproductor, paneles[1]);
+                .split(paneles[1]);
 
             // PORTADA
-            // PORTADA
+
+            let bloque_portada = Block::default()
+                .title(" Now Playing ")
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(color_portada))
+                .style(Style::default().bg(Color::Black));
+
+            let area_portada = bloque_portada.inner(partes_reproductor[0]);
+
+            f.render_widget(bloque_portada, partes_reproductor[0]);
+
             if let Some(portada) = portada_estado.as_mut() {
                 f.render_stateful_widget(
                     StatefulImage::default(),
-                    partes_reproductor[0],
+                    area_portada,
                     portada,
                 );
             }
+
             // LLUVIA DIGITAL
-            let mut area_lluvia = partes_reproductor[1];
-            area_lluvia.y = area_lluvia.y.saturating_sub(2);
-            area_lluvia.height = area_lluvia.height.saturating_add(2);
+            let bloque_lluvia = Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(color_portada))
+                .style(Style::default().bg(Color::Black));
+            let area_lluvia = bloque_lluvia.inner(partes_reproductor[1]);
+            f.render_widget(bloque_lluvia, partes_reproductor[1]);
             let ancho = area_lluvia.width;
             let alto = area_lluvia.height;
 
@@ -561,7 +568,7 @@ fn main() -> io::Result<()> {
                         x,
                         y: -((x as f32 * 7.0) % alto.max(1) as f32),
                         velocidad: 0.4 + ((x * 13 % 12) as f32 / 10.0),
-                        longitud: 4 + (x * 7 % 10),
+                        longitud: 4 + (x * 9 % 10),
                     })
                     .collect();
             }
@@ -612,15 +619,65 @@ fn main() -> io::Result<()> {
                     }
                 }
             }
+            // INFORMACION Y PROGRESO
+
+            let bloque_info = Block::default()
+                .title(" TRACK INFO ")
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(color_portada))
+                .style(Style::default().bg(Color::Black));
+
+            let area_info = bloque_info.inner(partes_reproductor[2]);
+
+            f.render_widget(bloque_info, partes_reproductor[2]);
+
+            let partes_info = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([
+                    Constraint::Length(2),
+                    Constraint::Length(1),
+                ])
+                .split(area_info);
+            let ancho_titulo = partes_info[0].width as usize;
+            let caracteres_titulo: Vec<char> = nombre_actual.chars().collect();
+
+            if nombre_actual != nombre_anterior_titulo {
+                nombre_anterior_titulo.clone_from(&nombre_actual);
+                desplazamiento_titulo = 0;
+                ultimo_movimiento_titulo = Instant::now();
+            }
+
+            let titulo_visible = if caracteres_titulo.len() > ancho_titulo
+                && ancho_titulo > 0
+            {
+                let mut texto_scroll = caracteres_titulo.clone();
+                texto_scroll.extend("     ".chars());
+
+                if ultimo_movimiento_titulo.elapsed() >= Duration::from_millis(85) {
+                    desplazamiento_titulo =
+                        (desplazamiento_titulo + 1) % texto_scroll.len();
+
+                    ultimo_movimiento_titulo = Instant::now();
+                }
+
+                (0..ancho_titulo)
+                    .map(|i| texto_scroll[(desplazamiento_titulo + i) % texto_scroll.len()])
+                    .collect::<String>()
+            } else {
+                desplazamiento_titulo = 0;
+                nombre_actual.clone()
+            };
+
             let informacion = Paragraph::new(vec![
-                Line::from(nombre_actual.as_str()),
+                Line::from(titulo_visible),
                 Line::from("AERO PLAYER  |  Now Playing"),
-                
             ])
             .style(Style::default().fg(color_portada))
             .alignment(Alignment::Center);
 
-            f.render_widget(informacion, partes_reproductor[2]);
+
+            f.render_widget(informacion, partes_info[0]);
+
             let segundos_actual = tiempo_actual as u64;
             let segundos_total = duracion_total as u64;
 
@@ -636,8 +693,7 @@ fn main() -> io::Result<()> {
                 segundos_total % 60
             );
 
-            let ancho_barra =
-                (partes_reproductor[3].width as usize).saturating_sub(16);
+            let ancho_barra = (partes_info[1].width as usize).saturating_sub(16);
 
             let proporcion = if duracion_total > 0.0 {
                 (tiempo_actual / duracion_total).clamp(0.0, 1.0)
@@ -664,7 +720,7 @@ fn main() -> io::Result<()> {
                 .style(Style::default().fg(color_portada))
                 .alignment(Alignment::Center);
 
-            f.render_widget(progreso, partes_reproductor[3]);
+            f.render_widget(progreso, partes_info[1]);
 
             // VISUALIZADOR 
 
