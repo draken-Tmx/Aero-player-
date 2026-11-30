@@ -14,7 +14,7 @@ pub fn cargar_config() -> io::Result<Config> {
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
-                "No se encontró el directorio de configuración",
+                "Config directory not found.",
             )
         })?
         .join("aero-player");
@@ -33,8 +33,10 @@ pub fn cargar_config() -> io::Result<Config> {
         }
     }
 
-    loop {
-        print!("Ruta de tu carpeta de música: ");
+    loop{
+        print!("\x1B[2J\x1B[H");
+        io::stdout().flush()?;
+        print!("Path to your music folder: ");
         io::stdout().flush()?;
 
         let mut ruta = String::new();
@@ -55,7 +57,7 @@ pub fn cargar_config() -> io::Result<Config> {
             return Ok(config);
         }
 
-        println!("La carpeta no existe. Intentá nuevamente.");
+        println!("The folder does not exist. Please try again.");
     }
 }
 

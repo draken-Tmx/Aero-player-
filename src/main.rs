@@ -165,7 +165,7 @@ fn reproducir(
         "Aero Player",
         pulse::stream::Direction::Playback,
         None,
-        "Reproducción",
+        "PlayBack",
         &spec,
         None,
         None,
@@ -309,7 +309,7 @@ fn main() -> io::Result<()> {
     let mut portada_estado: Option<StatefulProtocol> = None;
     let mut color_portada = Color::White;
 
-    let mut nombre_actual = String::from("Sin reproducción");
+    let mut nombre_actual = String::from("Nothing Playing");
 
     let mut audio_activo: Option<Arc<AtomicBool>> = None;
     let mut audio_pausado: Option<Arc<AtomicBool>> = None;
@@ -450,7 +450,7 @@ fn main() -> io::Result<()> {
             // MENU SUPERIOR
 
             let menu = Paragraph::new(format!(
-                "ALEATORIO: {}  |  AUTOMÁTICO: {} ",
+                "SHUFFLE: {}  |  AUTO: {} ",
                 if aleatorio { "ON" } else { "OFF" },
                 if automatico { "ON" } else { "OFF" },
             ))
@@ -475,7 +475,7 @@ fn main() -> io::Result<()> {
             // BIBLIOTECA
 
             let bloque_biblioteca = Block::default()
-                .title(" Biblioteca ")
+                .title("Music Library ")
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(color_portada))
                 .style(
@@ -521,7 +521,7 @@ fn main() -> io::Result<()> {
             // REPRODUCTOR
 
             let reproductor = Block::default()
-                .title(" Reproduciendo ")
+                .title(" Now Playing")
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(color_portada));
 
@@ -614,7 +614,7 @@ fn main() -> io::Result<()> {
             }
             let informacion = Paragraph::new(vec![
                 Line::from(nombre_actual.as_str()),
-                Line::from("AERO PLAYER  |  REPRODUCIENDO"),
+                Line::from("AERO PLAYER  |  Now Playing"),
                 
             ])
             .style(Style::default().fg(color_portada))
@@ -738,8 +738,7 @@ fn main() -> io::Result<()> {
             // CONTROLES
 
             let controles = Paragraph::new(
-                "  J=> Retroceder K=> Bajar i=> Subir L=> Siguiente R=> Aleatorio 
-                A=> Automatico"
+                "J=> Previous K=> Down i=> Up L=> Next R=> Shuffle A=> Auto"
             )
             .style(
                 Style::default()
@@ -753,7 +752,7 @@ fn main() -> io::Result<()> {
             // BARRA INFERIOR
 
             let estado = Paragraph::new(
-                " Aero Player  |  draken  |  Presiona Q para salir | Enter para seleccionar"
+                " Controls  | [Q] to quit | [Enter] to select | [Space] to pause"
             )
             .style(
                 Style::default().fg(Color::Gray)

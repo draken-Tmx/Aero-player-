@@ -20,7 +20,7 @@ case "$(uname -s)" in
         OS="macos"
         ;;
     *)
-        echo "Sistema operativo no compatible."
+        echo "Unssoported OS."
         exit 1
         ;;
 esac
@@ -33,8 +33,8 @@ case "$ARCH" in
     x86_64|amd64) ARCH="x86_64" ;;
     armv7l) ARCH="armv7" ;;
     *)
-        echo "Arquitectura no compatible: $ARCH"
-        exit 1
+        echo "Unssoported architecture: $ARCH"
+        exit 1 
         ;;
 esac
 
@@ -49,55 +49,55 @@ esac
 echo "------------------------------"
 echo "       AERO PLAYER"
 echo "------------------------------"
-echo "Sistema:      $OS"
-echo "Arquitectura: $ARCH"
+echo "System:      $OS"
+echo "Architecture: $ARCH"
 echo "Shell:        $SHELL_NAME"
-echo "Proyecto:     $PROJECT_DIR"
+echo "Project:     $PROJECT_DIR"
 echo "------------------------------"
 
 # Comprobar sistema compatible
 case "$OS" in
     termux|linux) ;;
     macos)
-        echo "macOS todavía no está soportado."
+        echo "macOS not supported yet."
         exit 1
         ;;
 esac
 
 # Comprobar instalador de dependencias
 if [ ! -f "$PROJECT_DIR/requirements.sh" ]; then
-    echo "Error: no se encontró requirements.sh."
+    echo "Error not found: requirements.sh."
     exit 1
 fi
 
 # Preparar dependencias
 echo ""
-echo "[1/4] Comprobando dependencias..."
+echo "[1/4] Verifying dependencies..."
 
 sh "$PROJECT_DIR/requirements.sh"
 
 # Comprobar Cargo
 if ! command -v cargo >/dev/null 2>&1; then
-    echo "Error: Rust y Cargo no están instalados."
+    echo "Error: Rust and Cargo not found."
     exit 1
 fi
 
 # Compilar
 echo ""
-echo "[2/4] Compilando Aero Player..."
+echo "[2/4] Compiling Aero Player..."
 
 cargo build --release --manifest-path "$PROJECT_DIR/Cargo.toml"
 
 BINARY="$PROJECT_DIR/target/release/aero-player"
 
 if [ ! -f "$BINARY" ]; then
-    echo "Error: no se encontró el ejecutable compilado."
+    echo "Error: Compiled binary not found."
     exit 1
 fi
 
 # Instalar binario
 echo ""
-echo "[3/4] Instalando Aero Player..."
+echo "[3/4] Installing Aero Player..."
 
 INSTALL_DIR="$HOME/.local/bin"
 
@@ -107,7 +107,7 @@ chmod +x "$INSTALL_DIR/aero-player"
 
 # Configurar PATH
 echo ""
-echo "[4/4] Configurando PATH..."
+echo "[4/4] Setting up PATH..."
 
 case "$SHELL_NAME" in
     fish)
@@ -135,25 +135,25 @@ case "$SHELL_NAME" in
         fi
         ;;
     *)
-        echo "Aviso: no se pudo configurar el PATH automáticamente."
+        echo "Warning: could not configure PATH automatically."
         ;;
 esac
 
 echo ""
 echo "------------------------------"
-echo "  AERO PLAYER INSTALADO"
+echo "  AERO PLAYER INSTALLED"
 echo "------------------------------"
-echo "Ejecutable: $INSTALL_DIR/aero-player"
-echo "Sistema:    $OS"
-echo "Arquitectura: $ARCH"
+echo "Executable: $INSTALL_DIR/aero-player"
+echo "System:    $OS"
+echo "Architecture: $ARCH"
 echo ""
-echo "Reiniciá la terminal y ejecutá:"
+echo "Restart your terminal and Run:"
 echo "aero-player"
 echo "------------------------------"
 
 # Instalar build
 echo ""
-echo "Instalando Aero Update..."
+echo "Configuring Aero Update..."
 
 UPDATE_DIR="$HOME/.local/share/aero-player"
 
@@ -173,30 +173,30 @@ echo "        AERO UPDATE"
 echo "------------------------------"
 
 if ! command -v git >/dev/null 2>&1; then
-    echo "Error: Git no está instalado."
+    echo "Error: Git is not installed."
     exit 1
 fi
 
 if ! git -C "$PROJECT_DIR" pull --ff-only; then
-    echo "Error al descargar actualizaciones."
+    echo "Error downloading updates."
     exit 1
 fi
 
-echo "Comprobando dependencias..."
+echo "Checking dependencies..."
 sh "$PROJECT_DIR/requirements.sh"
 
-echo "Compilando nueva versión..."
+echo "Compilling new versión..."
 cargo build --release \
     --manifest-path "$PROJECT_DIR/Cargo.toml" \
     --bin aero-player
 
-echo "Instalando actualización..."
+echo "Installing update.."
 
 cp "$PROJECT_DIR/target/release/aero-player" \
    "$HOME/.local/bin/aero-player"
 
-echo "Aero Player actualizado correctamente."
+echo "Aero Player update successfully."
 EOF
-echo "Comando oara Actualizar: aero-update"
+echo "Update command: aero-update"
 chmod +x "$INSTALL_DIR/aero-update"
 

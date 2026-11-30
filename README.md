@@ -68,7 +68,25 @@ cd aero-player
 chmod +x install.sh
 ./install.sh
 ``````
+ ## Configuración
 
+- Aero Player guarda su configuración en:
+
+```~/.config/aero-player/config.json```
+
+Si ingresaste una ruta incorrecta para tu carpeta de música, podés eliminar el archivo de configuración:
+
+```bash
+
+rm ~/.config/aero-player/config.json
+``````
+- Luego, iniciá Aero Player nuevamente:
+
+```bash
+aero-player
+```
+
+- El reproductor te volverá a solicitar la ruta de tu carpeta de música.
 
 ## USO 
 

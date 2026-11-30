@@ -19,16 +19,16 @@ elif [ -f /etc/os-release ]; then
         debian|ubuntu) OS="debian" ;;
         arch) OS="arch" ;;
         *)
-            echo "Sistema no compatible: ${ID:-desconocido}"
+            echo "System jot supported: ${ID:-unknown}"
             exit 1
             ;;
     esac
 else
-    echo "No se pudo detectar el sistema."
+    echo "Unable to detect system."
     exit 1
 fi
 
-echo "Sistema: $OS"
+echo "System: $OS"
 echo ""
 
 MISSING=""
@@ -54,7 +54,7 @@ check_package() {
 
     if [ "$INSTALLED" -eq 0 ]; then
         MISSING="$MISSING $PACKAGE"
-        echo "[FALTA] $PACKAGE"
+        echo "[MISSING] $PACKAGE"
     else
         echo "[OK]    $PACKAGE"
     fi
@@ -97,23 +97,23 @@ esac
 # No hay paquetes pendientes
 if [ -z "$MISSING" ]; then
     echo ""
-    echo "Todas las dependencias están instaladas."
+    echo "All dependencies are installed."
     exit 0
 fi
 
 echo ""
-echo "Paquetes que se instalarán:"
+echo "Packages to install:"
 echo "$MISSING"
 echo ""
 
 # Confirmación
-printf "¿Continuar con la instalación? [s/N]: "
+printf "¿Continue with installation? [y/N]: "
 read -r ANSWER
 
 case "$ANSWER" in
-    s|S|si|SI|Si|sí|Sí) ;;
+    y|Y|ye|YES|yes|YE|) ;;
     *)
-        echo "Instalación cancelada."
+        echo "Installation canceled."
         exit 1
         ;;
 esac
@@ -142,5 +142,5 @@ case "$OS" in
 esac
 
 echo ""
-echo "Dependencias instaladas correctamente."
+echo "Dependencies installed successfully."
 
