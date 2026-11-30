@@ -47,23 +47,23 @@ El instalador comprueba e instala las dependencias necesarias.
 pkg update
 pkg install git
 termux-setup-storage
-git clone <URL_DEL_REPOSITORIO>
+git clone https://github.com/draken-Tmx/Aero-player-.git
 cd aero-player
 chmod +x install.sh
 ./install.sh
-
+``````
 ## Debian/Ubuntu
-
+```bash
 sudo apt install git
-git clone <URL_DEL_REPOSITORIO>
+git clone https://github.com/draken-Tmx/Aero-player-.git
 cd aero-player
 chmod +x install.sh
 ./install.sh
-
+````
 ## Arch Linux
-
+```bash
 sudo pacman -S git
-git clone <URL_DEL_REPOSITORIO>
+git clone https://github.com/draken-Tmx/Aero-player-.git
 cd aero-player
 chmod +x install.sh
 ./install.sh
@@ -102,12 +102,14 @@ aero-player
 `aero-update`
 
 ## Compilacion manual
-
-`cargo build --release`
+```bash
+cargo build --release
+``````
 
 ## El ejecutable estara disponible en: 
-
-`target/release/aero-player`
+```bash
+target/release/aero-player
+``````
 
 
 - Aero-player se encuentra en desarrollo y con el tiempo se iran agregando mas funciones.
