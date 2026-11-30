@@ -353,7 +353,6 @@ fn main() -> io::Result<()> {
                 activo.store(false, Ordering::Relaxed);
             }
 
-            audio_pausado = None;
 
             let activo = Arc::new(AtomicBool::new(true));
             let pausado = Arc::new(AtomicBool::new(false));
@@ -735,8 +734,6 @@ fn main() -> io::Result<()> {
 
         f.render_widget(wave, paneles[0]);
 
-        let niveles = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-
         let cantidad = (area_wave.width as usize / 2).min(32);
         let altura = area_wave.height as usize;
 
@@ -923,7 +920,6 @@ fn main() -> io::Result<()> {
                     if let Some(activo) = audio_activo.take() {
                         activo.store(false, Ordering::Relaxed);
                     }
-                    audio_pausado=None;
 
                     // INICIAR NUEVA REPRODUCCIÓN
 

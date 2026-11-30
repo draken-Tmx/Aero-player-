@@ -36,7 +36,7 @@ pub fn cargar_config() -> io::Result<Config> {
     loop{
         print!("\x1B[2J\x1B[H");
         io::stdout().flush()?;
-        print!("Path to your music folder: ");
+        print!("/Path/to/your/music/folder/: ");
         io::stdout().flush()?;
 
         let mut ruta = String::new();
