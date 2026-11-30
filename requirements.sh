@@ -111,7 +111,7 @@ printf "¿Continue with installation? [y/N]: "
 read -r ANSWER
 
 case "$ANSWER" in
-    y|Y|ye|YES|yes|YE|) ;;
+    y|Y|ye|YES|yes|YE) ;;
     *)
         echo "Installation canceled."
         exit 1
