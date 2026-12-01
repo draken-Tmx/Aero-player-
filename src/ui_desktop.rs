@@ -171,7 +171,7 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
                 let secciones = Layout::default()
                     .direction(Direction::Vertical)
                     .constraints([
-                        Constraint::Length(19),
+                        Constraint::Min(19),
                         Constraint::Length(2),
                         Constraint::Length(3),
                         Constraint::Length(3),
