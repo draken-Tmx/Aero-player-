@@ -131,6 +131,7 @@ pub struct AppState<'a> {
     pub portada_aspecto: f32,
     pub espectro_actual: &'a [(f32, f32)],
     pub alturas_suaves: &'a mut Vec<f32>,
+    pub velocidades_barras: &'a mut Vec<f32>,
     pub busqueda_activa: bool,
     pub consulta: &'a str,
     pub seleccion_busqueda: usize,
@@ -402,6 +403,22 @@ fn interpolar_color(
     )
 }
 
+fn color_lista(color: Color) -> Color {
+    let (r, g, b) = match color {
+        Color::Rgb(r, g, b) => (r, g, b),
+        _ => (255, 255, 255),
+    };
+
+    let aclarar = |valor: u8| {
+        (valor as f32 + (255.0 - valor as f32) * 0.45) as u8
+    };
+
+    Color::Rgb(
+        aclarar(r),
+        aclarar(g),
+        aclarar(b),
+    )
+}
 fn parse_song(nombre: &str) -> (String, String) {
     let base = nombre.rsplit_once('.').map(|(b, _)| b).unwrap_or(nombre);
     let base = match base.rsplit_once('.') {
@@ -600,6 +617,8 @@ fn main() -> io::Result<()> {
     let mut duracion_total = 0.0;
     let mut espectro_actual: Vec<(f32, f32)> = Vec::new();
     let mut alturas_suaves: Vec<f32> = Vec::new();
+    let mut velocidades_barras: Vec<f32> = Vec::new();
+    let mut ultimo_frame_wave = Instant::now();
     let mut alto_biblioteca = 0usize;
     let mut gotas: Vec<Gota> = Vec::new();
     let mut ultimo_frame = Instant::now();
@@ -833,6 +852,7 @@ fn main() -> io::Result<()> {
                     portada_aspecto,
                     espectro_actual: &espectro_actual,
                     alturas_suaves: &mut alturas_suaves,
+                    velocidades_barras: &mut velocidades_barras,
                     busqueda_activa,
                     consulta: &consulta,
                     seleccion_busqueda,
@@ -1093,11 +1113,11 @@ fn main() -> io::Result<()> {
                         .map(|(i, &indice)| {
                             let estilo = if i == seleccion_busqueda {
                                 Style::default()
-                                    .fg(Color::Black)
+                                    .fg(Color::White)
                                     .bg(color_portada)
                                     .add_modifier(Modifier::BOLD)
                             } else {
-                                Style::default().fg(Color::White)
+                                Style::default().fg(color_lista(color_portada))
                             };
 
                             ListItem::new(format!(" {}", biblioteca[indice]))
@@ -1121,11 +1141,11 @@ fn main() -> io::Result<()> {
                         .map(|(i, cancion)| {
                             let estilo = if i == seleccion {
                                 Style::default()
-                                    .fg(Color::Black)
+                                    .fg(Color::White)
                                     .bg(color_portada)
                                     .add_modifier(Modifier::BOLD)
                             } else {
-                                Style::default().fg(Color::White)
+                                Style::default().fg(color_lista(color_portada))
                             };
 
                             ListItem::new(format!(" {}", cancion))
@@ -1337,13 +1357,12 @@ fn main() -> io::Result<()> {
                     .map(|(i, &indice)| {
                         let estilo = if i == seleccion_busqueda {
                             Style::default()
-                                .fg(Color::Black)
-                                .bg(color_portada)
+                                .fg(Color::White)
+                                .bg(color_portada) 
                                 .add_modifier(Modifier::BOLD)
                         } else {
                             Style::default()
-                                .fg(Color::White)
-                                .bg(Color::Black)
+                                .fg(color_lista(color_portada))
                         };
 
                         ListItem::new(format!("› {}", biblioteca[indice]))
@@ -1380,7 +1399,7 @@ fn main() -> io::Result<()> {
                             ListItem::new(format!("› {}", cancion))
                                 .style(
                                     Style::default()
-                                        .fg(Color::Black)
+                                        .fg(Color::White)
                                         .bg(color_portada)
                                         .add_modifier(Modifier::BOLD)
                                 )
@@ -1388,8 +1407,7 @@ fn main() -> io::Result<()> {
                             ListItem::new(format!("  {}", cancion))
                                 .style(
                                     Style::default()
-                                        .fg(Color::White)
-                                        .bg(Color::Black)
+                                        .fg(color_lista(color_portada))
                                 )
                         }
                     })
@@ -1617,40 +1635,46 @@ fn main() -> io::Result<()> {
 
         let cantidad = (area_wave.width as usize / 2).min(32);
         let altura = area_wave.height as usize;
-
         let mut filas = vec![String::new(); altura];
-
         if !espectro_actual.is_empty() && cantidad > 0 {
+            let ahora = Instant::now();
+            let dt = ahora
+                .duration_since(ultimo_frame_wave)
+                .as_secs_f32()
+                .clamp(0.004, 0.08);
+            ultimo_frame_wave = ahora;
             if alturas_suaves.len() != cantidad {
                 alturas_suaves = vec![0.0; cantidad];
+                velocidades_barras = vec![0.0; cantidad];
             }
-
             let maximo = espectro_actual
                 .iter()
                 .map(|(_, valor)| valor.abs())
                 .fold(0.0_f32, f32::max)
                 .max(0.000001);
-
+            let k = 38.0_f32;
+            let zeta = 0.62_f32;
+            let c = 2.0 * k.sqrt() * zeta;
             for i in 0..cantidad {
                 let inicio = i * espectro_actual.len() / cantidad;
                 let fin = ((i + 1) * espectro_actual.len() / cantidad)
                     .max(inicio + 1)
                     .min(espectro_actual.len());
-
                 let pico = espectro_actual[inicio..fin]
                     .iter()
                     .map(|(_, valor)| valor.abs())
                     .fold(0.0_f32, f32::max);
-
                 let normalizado = (pico / maximo).clamp(0.0, 1.0);
-
                 let objetivo = ((normalizado * 3.0).sqrt() * altura as f32)
-                   .clamp(0.0, altura as f32);
-
-                alturas_suaves[i] =
-                    alturas_suaves[i] * 0.65 + objetivo * 0.35;
+                    .clamp(0.0, altura as f32);
+                let aceleracion =
+                    k * (objetivo - alturas_suaves[i])
+                    - c * velocidades_barras[i];
+                velocidades_barras[i] += aceleracion * dt;
+                alturas_suaves[i] += velocidades_barras[i] * dt;
+                alturas_suaves[i] = alturas_suaves[i]
+                    .clamp(0.0, altura as f32);
             }
-
             for fila in 0..altura {
                 for nivel in &alturas_suaves {
                     let alto = nivel.round() as usize;
