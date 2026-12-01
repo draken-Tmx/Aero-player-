@@ -175,6 +175,16 @@ Verificá que el archivo exista:
 
 Si el archivo aparece, Aero Player podrá detectarlo al iniciar una descarga.
 
+### InnerTube
+
+Aero Player incorpora un módulo basado en InnerTube, una interfaz utilizada para comunicarse con los servicios internos de YouTube y obtener información sobre los videos y sus formatos disponibles.
+
+Este módulo permite consultar metadatos, identificar formatos de audio y obtener las URL de los flujos de reproducción. A partir de esa información, Aero Player utiliza FFmpeg para procesar y descargar el audio.
+
+Su integración ofrece una alternativa al método tradicional de descarga mediante yt-dlp, ampliando las opciones disponibles y aportando mayor flexibilidad al sistema de descargas.
+
+El módulo fue incorporado gracias a la contribución de DiegoLeo-commits. [DiegoLeo-commits](https://gitbub.com/DiegoLeo-commits)
+
 5. Seguridad y privacidad
 
 - Nunca publiques "cookies.txt" en GitHub.
@@ -225,8 +235,3 @@ Aero Player se encuentra en desarrollo. Se irán incorporando nuevas funciones y
 
 draken-Tmx
 
-### Créditos
-
-- DiegoLeo-commits — Por su contribución e implementación del módulo InnerTube, que amplió las opciones de descarga de Aero Player.
-  
-GitHub:[github](https://github.com/DiegoLeo-commits)
