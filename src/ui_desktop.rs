@@ -1,4 +1,5 @@
 use crate::AppState;
+use crate::Modo;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
@@ -136,6 +137,18 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
     let inner = outer.inner(area);
     f.render_widget(outer, area);
 
+    match state.modo {
+        Modo::Download => {
+            crate::desk_download::draw(f, inner, state);
+            return;
+        }
+        Modo::Search => {
+            crate::desk_youtube::draw(f, inner, state);
+            return;
+        }
+        _ => {}
+    }
+
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -161,7 +174,11 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
         .constraints([Constraint::Percentage(54), Constraint::Percentage(46)])
         .split(cols_main[1]);
 
-    crate::desk_table::draw(f, right[0], state);
+    if state.busqueda_activa {
+        crate::desk_search::draw(f, right[0], state);
+    } else {
+        crate::desk_table::draw(f, right[0], state);
+    }
     crate::desk_spectrum::draw(f, right[1], state);
 
     crate::desk_bottom::draw(f, rows[3], state);

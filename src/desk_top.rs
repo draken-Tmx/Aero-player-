@@ -17,8 +17,6 @@ fn formato_tiempo(segundos: f64) -> String {
     format!("{:02}:{:02}", total / 60, total % 60)
 }
 
-/// Extrae (artista, titulo) de un nombre como
-/// "Joji - SLOW DANCING IN THE DARK.K3Qzzggn--s.mp3".
 fn parsear_nombre(nombre: &str) -> (String, String) {
     let archivo = nombre.rsplit('/').next().unwrap_or(nombre);
     let sin_extension = match archivo.rfind('.') {

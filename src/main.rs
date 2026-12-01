@@ -11,6 +11,9 @@ mod desk_cover;
 mod desk_table;
 mod desk_spectrum;
 mod desk_bottom;
+mod desk_search;
+mod desk_youtube;
+mod desk_download;
 use std::sync::mpsc;
 use std::time::{Duration,Instant};
 use spectrum_analyzer::{
@@ -118,6 +121,7 @@ pub struct AppState<'a> {
     pub aleatorio: bool,
     pub automatico: bool,
     pub portada_estado: &'a mut Option<StatefulProtocol>,
+    pub portada_desktop: &'a mut Option<StatefulProtocol>,
     pub portada_aspecto: f32,
     pub espectro_actual: &'a [(f32, f32)],
     pub alturas_suaves: &'a mut Vec<f32>,
@@ -397,6 +401,31 @@ fn rpc_update(rpc: &mut rpc::Rpc, nombre: &str, tiempo: f64, duracion: f64, paus
     );
 }
 
+fn aspecto_panel_desktop() -> f32 {
+    let (tc, tr) = crossterm::terminal::size().unwrap_or((200, 40));
+    let (fw, fh) = ui_desktop::font_size();
+    let ancho = (tc.saturating_sub(2) as f32 * 0.37 * fw.max(1) as f32).max(1.0);
+    let alto = ((tr.saturating_sub(8)).max(1) as f32 * fh.max(1) as f32).max(1.0);
+    ancho / alto
+}
+
+fn recortar_centrado(imagen: image::DynamicImage, aspecto: f32) -> image::DynamicImage {
+    let w = imagen.width() as f32;
+    let h = imagen.height() as f32;
+    if w <= 0.0 || h <= 0.0 {
+        return imagen;
+    }
+    if w / h > aspecto {
+        let nuevo_w = (h * aspecto).round().max(1.0) as u32;
+        let x = ((w - nuevo_w as f32) / 2.0).round().max(0.0) as u32;
+        imagen.crop_imm(x, 0, nuevo_w, h as u32)
+    } else {
+        let nuevo_h = (w / aspecto).round().max(1.0) as u32;
+        let y = ((h - nuevo_h as f32) / 2.0).round().max(0.0) as u32;
+        imagen.crop_imm(0, y, w as u32, nuevo_h)
+    }
+}
+
 fn main() -> io::Result<()> {
     let configuracion = config::cargar_config()?;
     let ruta_musica = configuracion.music_dir;
@@ -486,6 +515,7 @@ fn main() -> io::Result<()> {
     let mut estado_descarga = String::new();
     let mut ruta_cookies: Option<String> = None;
     let mut portada_estado: Option<StatefulProtocol> = None;
+    let mut portada_desktop: Option<StatefulProtocol> = None;
     let mut portada_aspecto: f32 = 1.0;
     let mut rpc = rpc::Rpc::new();
     rpc.set_token(configuracion.discord_token.clone());
@@ -703,6 +733,7 @@ fn main() -> io::Result<()> {
             });
 
             portada_estado = None;
+            portada_desktop = None;
 
             if let Ok(archivo) = read_from_path(&ruta) {
                 if let Some(tag) = archivo.primary_tag() {
@@ -711,8 +742,12 @@ fn main() -> io::Result<()> {
                             let mut colores = std::collections::HashMap::new();
 
                             for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels() {
-                                let color = (pixel[0], pixel[1], pixel[2]);
-                                *colores.entry(color).or_insert(0usize) += 1;
+                                let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
+                                let lum = (r as u32 * 3 + g as u32 * 6 + b as u32) / 10;
+                                if lum < 25 || lum > 235 {
+                                    continue;
+                                }
+                                *colores.entry((r, g, b)).or_insert(0usize) += 1;
                             }
 
                             let elegido = colores.iter()
@@ -732,6 +767,8 @@ fn main() -> io::Result<()> {
                             }
 
                             portada_aspecto = imagen.width() as f32 / imagen.height().max(1) as f32;
+                            let recortada = recortar_centrado(imagen.clone(), aspecto_panel_desktop());
+                            portada_desktop = Some(picker.new_resize_protocol(recortada));
                             portada_estado = Some(picker.new_resize_protocol(imagen));
                         }
                     }
@@ -753,6 +790,7 @@ fn main() -> io::Result<()> {
                     aleatorio,
                     automatico,
                     portada_estado: &mut portada_estado,
+                    portada_desktop: &mut portada_desktop,
                     portada_aspecto,
                     espectro_actual: &espectro_actual,
                     alturas_suaves: &mut alturas_suaves,
@@ -1626,6 +1664,11 @@ fn main() -> io::Result<()> {
             match event::read()? {
                 Event::Key(key) => {
                     if matches!(modo, Modo::Search) {
+                        let key = if key.code == KeyCode::Char(' ') {
+                            crossterm::event::KeyEvent::new(KeyCode::Enter, key.modifiers)
+                        } else {
+                            key
+                        };
                         match key.code {
                             KeyCode::Char(c) => {
                                 consulta_youtube.push(c);
@@ -1814,6 +1857,25 @@ fn main() -> io::Result<()> {
                         }
 
                         KeyCode::Char('m') => {
+                            if es_desktop() {
+                                modo = match modo {
+                                    Modo::Download => Modo::Full,
+                                    _ => Modo::Download,
+                                };
+                                let home = std::env::var("HOME").unwrap_or_default();
+                                let descargas = if std::env::var_os("TERMUX_VERSION").is_some() {
+                                    format!("{home}/storage/downloads")
+                                } else {
+                                    format!("{home}/Downloads")
+                                };
+                                let ruta = format!("{descargas}/cookies.txt");
+                                ruta_cookies = if std::path::Path::new(&ruta).is_file() {
+                                    Some(ruta)
+                                } else {
+                                    None
+                                };
+                                continue;
+                            }
                             modo = match modo {
                                 Modo::Full => Modo::Compact,
 
@@ -1961,6 +2023,7 @@ fn main() -> io::Result<()> {
                             color_objetivo=Color::White;
                             inicio_transicion=Instant::now();
                             portada_estado = None;
+            portada_desktop = None;
 
                             if let Ok(archivo) = read_from_path(&ruta) {
                                 if let Some(tag) = archivo.primary_tag() {
@@ -1969,8 +2032,12 @@ fn main() -> io::Result<()> {
                                             let mut colores = std::collections::HashMap::new();
 
                                             for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels() {
-                                                let color = (pixel[0], pixel[1], pixel[2]);
-                                                *colores.entry(color).or_insert(0usize) += 1;
+                                                let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
+                                                let lum = (r as u32 * 3 + g as u32 * 6 + b as u32) / 10;
+                                                if lum < 25 || lum > 235 {
+                                                    continue;
+                                                }
+                                                *colores.entry((r, g, b)).or_insert(0usize) += 1;
                                             }
 
                                             let elegido = colores.iter()
@@ -1990,6 +2057,8 @@ fn main() -> io::Result<()> {
                                             }
 
                                             portada_aspecto = imagen.width() as f32 / imagen.height().max(1) as f32;
+                                            let recortada = recortar_centrado(imagen.clone(), aspecto_panel_desktop());
+                                            portada_desktop = Some(picker.new_resize_protocol(recortada));
                                             portada_estado = Some(
                                                 picker.new_resize_protocol(imagen)
                                             );
