@@ -16,6 +16,7 @@ use std::sync::Mutex;
 static TABS_HIT: Mutex<Vec<(u16, u16, u16, u16, usize)>> = Mutex::new(Vec::new());
 static TABLE_HIT: Mutex<Option<(u16, u16, u16, u16, usize)>> = Mutex::new(None);
 static PROGRESS_HIT: Mutex<Option<(u16, u16, u16)>> = Mutex::new(None);
+static ESTADO_HIT: Mutex<Vec<(u16, u16, u16, u16, u8)>> = Mutex::new(Vec::new());
 
 pub fn registrar_tabs(hits: Vec<(u16, u16, u16, u16, usize)>) {
     if let Ok(mut g) = TABS_HIT.lock() {
@@ -34,6 +35,19 @@ pub fn registrar_tabla(x: u16, y: u16, w: u16, h: u16, inicio: usize) {
     if let Ok(mut g) = TABLE_HIT.lock() {
         *g = Some((x, y, w, h, inicio));
     }
+}
+
+pub fn registrar_estado(hits: Vec<(u16, u16, u16, u16, u8)>) {
+    if let Ok(mut g) = ESTADO_HIT.lock() {
+        *g = hits;
+    }
+}
+
+pub fn estado_en(col: u16, row: u16) -> Option<u8> {
+    let g = ESTADO_HIT.lock().ok()?;
+    g.iter()
+        .find(|(x0, x1, y0, y1, _)| col >= *x0 && col < *x1 && row >= *y0 && row < *y1)
+        .map(|(_, _, _, _, i)| *i)
 }
 
 pub fn registrar_progreso(x: u16, y: u16, w: u16) {

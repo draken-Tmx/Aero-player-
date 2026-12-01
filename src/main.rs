@@ -554,7 +554,8 @@ fn main() -> io::Result<()> {
     let mut color_inicio = Color::White;
     let mut color_objetivo = Color::White;
     let mut inicio_transicion = Instant::now();
-    let duracion_transicion = Duration::from_millis(350);
+    let duracion_transicion = Duration::from_millis(1800);
+    let retraso_transicion = Duration::from_millis(1500);
     let mut logo_estado = image::load_from_memory(include_bytes!("../assets/logo.jpg"))
         .ok()
         .map(|imagen| picker.new_resize_protocol(imagen));
@@ -604,9 +605,14 @@ fn main() -> io::Result<()> {
     let mut ultimo_frame = Instant::now();
 
     while run {
-        let progreso = (inicio_transicion.elapsed().as_secs_f64()
-            / duracion_transicion.as_secs_f64())
-            .clamp(0.0, 1.0);
+        let transcurrido = inicio_transicion.elapsed();
+        let progreso = if transcurrido <= retraso_transicion {
+            0.0
+        } else {
+            ((transcurrido - retraso_transicion).as_secs_f64()
+                / duracion_transicion.as_secs_f64())
+                .clamp(0.0, 1.0)
+        };
 
         color_portada = interpolar_color(
             color_inicio,
@@ -2150,6 +2156,12 @@ fn main() -> io::Result<()> {
                                     let rel = rel.clamp(0.0, 1.0);
                                     tiempo_actual = rel * duracion_total;
                                     seek_ms.store((rel * duracion_total * 1000.0) as u64, Ordering::Relaxed);
+                                }
+                            } else if let Some(cual) = ui_desktop::estado_en(m.column, m.row) {
+                                if cual == 0 {
+                                    aleatorio = !aleatorio;
+                                } else {
+                                    automatico = !automatico;
                                 }
                             } else if let Some(idx) = ui_desktop::tab_en(m.column, m.row) {
                                 match idx {

@@ -9,6 +9,13 @@
 Características
 
 - Interfaz interactiva para terminal.
+- Dos interfaces: vertical para Termux y desktop para pantallas anchas.
+- Desktop con portada grande, cola compacta y espectro lookas con fisica de spring.
+- Control con mouse: click en canciones, tabs y arrastrar la barra para hacer seek.
+- Tabs de Queue, Search, YouTube y Downloads.
+- Navegacion con flechas y atajos de teclado.
+- Auto avance de la cola y aleatorio.
+- Transicion suave del tema dinamico entre canciones.
 - Reproducción de archivos de audio.
 - Biblioteca musical.
 - Visualización de espectro de audio.
@@ -51,6 +58,24 @@ Sistemas contemplados por el script:
 
 ### Modos
 
+Desktop Mode (pantallas anchas y mouse)
+
+<p align="center">
+  <img src="assets/screenshots/aero-demo.gif" width="85%">
+</p>
+
+En desktop las teclas son:
+
+- Flechas o `i`/`k`: mover la seleccion.
+- `Space`: reproducir la seleccion o pausar la cancion actual.
+- `j`/`l`: anterior y siguiente.
+- `/`: buscar en la biblioteca.
+- `s`: buscar en YouTube (con `Space` o `Enter` descarga la seleccion).
+- `m`: ir a Downloads y volver.
+- `r`: aleatorio, `a`: auto avance.
+- Click izquierdo: seleccionar y reproducir, cambiar de tab o mover el seek.
+
+Full Mode
 
 <p align="center">
   <img src="assets/screenshots/full.jpg" width="85%">

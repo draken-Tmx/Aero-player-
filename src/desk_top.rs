@@ -37,11 +37,13 @@ fn texto_estado(aleatorio: bool, automatico: bool, acento_color: ratatui::style:
             on_off(aleatorio).to_string(),
             Style::default().fg(acento_color),
         ),
-        Span::styled("  auto: ", Style::default().fg(MUTED)),
+        Span::styled(" [r]", Style::default().fg(MUTED)),
+        Span::styled("   auto: ", Style::default().fg(MUTED)),
         Span::styled(
             on_off(automatico).to_string(),
             Style::default().fg(acento_color),
         ),
+        Span::styled(" [a]", Style::default().fg(MUTED)),
     ])
 }
 
@@ -78,22 +80,22 @@ fn logo(state: &AppState, ancho: u16) -> Vec<Line<'static>> {
     if margen > 0 {
         spans.push(Span::raw(" ".repeat(margen as usize)));
     }
-    let fase = ((ahora * 0.8) % 1.8) - 0.4;
+    let fase = ((ahora * 6.0) % 1.6) - 0.3;
     for (i, ch) in chars.iter().enumerate() {
         if i > 0 && espacio > 0 {
             spans.push(Span::raw(" ".repeat(espacio as usize)));
         }
         let t = i as f32 / n as f32;
         let dist = (t - fase).abs();
-        let brillo = (1.0 - dist * 5.0).clamp(0.0, 1.0);
-        let onda = ((t * 9.0 - ahora * 4.0).sin() * 0.5 + 0.5).powi(2) * 0.35;
-        let giro = ((t - 0.5) * 40.0) + ((ahora * 8.0).sin() * 8.0);
+        let brillo = (1.0 - dist * 4.0).clamp(0.0, 1.0);
+        let onda = ((t * 14.0 - ahora * 12.0).sin() * 0.5 + 0.5).powi(2);
+        let giro = ((t - 0.5) * 35.0) + ((ahora * 18.0).sin() * 15.0);
         let hue = (h + giro).rem_euclid(360.0);
-        let sat = (s + 0.15).min(1.0);
-        let val = (0.45 + onda + 0.55 * brillo).clamp(0.2, 1.0);
+        let sat = (s + 0.2).min(1.0);
+        let val = (0.55 + 0.2 * onda + 0.3 * brillo).clamp(0.5, 1.0);
         let mut color = hsv_a_rgb(hue, sat, val);
-        let chiste = ((ahora * 3.0).floor() as i64 * 7919 + i as i64 * 104729).rem_euclid(53);
-        if chiste < 2 && brillo > 0.15 {
+        let chispa = ((ahora * 25.0) as i64 + i as i64 * 13).wrapping_mul(2654435761).unsigned_abs() % 11;
+        if chispa == 0 {
             color = Color::Rgb(255, 255, 255);
         }
         spans.push(Span::styled(
@@ -106,9 +108,9 @@ fn logo(state: &AppState, ancho: u16) -> Vec<Line<'static>> {
     let total = ancho as usize;
     for i in 0..total {
         let t = i as f32 / total.max(1) as f32;
-        let barrido = ((t * 1.6 - ahora * 0.9).rem_euclid(1.0) - 0.5).abs();
+        let barrido = ((t * 1.6 - ahora * 3.0).rem_euclid(1.0) - 0.5).abs();
         let b = (1.0 - barrido * 2.6).clamp(0.0, 1.0);
-        let pulso = ((ahora * 2.5 + t * 5.0).sin() * 0.5 + 0.5) * 0.25;
+        let pulso = ((ahora * 9.0 + t * 12.0).sin() * 0.5 + 0.5) * 0.35;
         let c = mezcla(panel2(state.color_portada), base, (b + pulso).clamp(0.0, 1.0));
         linea_decor.push(Span::styled("─", Style::default().fg(c)));
     }
@@ -143,10 +145,19 @@ pub fn draw(f: &mut Frame, area: Rect, state: &AppState) {
     .alignment(Alignment::Center);
     f.render_widget(centro, columnas[1]);
 
-    let derecha = Paragraph::new(vec![
-        texto_estado(state.aleatorio, state.automatico, acento(state.color_portada)),
-        Line::from(""),
-    ])
-    .alignment(Alignment::Right);
+    let linea_estado = texto_estado(state.aleatorio, state.automatico, acento(state.color_portada));
+    let ancho_estado: u16 = linea_estado.spans.iter().map(|sp| sp.content.chars().count() as u16).sum();
+    let inicio_x = columnas[2].x + columnas[2].width.saturating_sub(ancho_estado);
+    let fila_estado = columnas[2].y;
+
+    let corte = inicio_x + 16;
+    let hits = vec![
+        (inicio_x, corte, fila_estado, fila_estado + 1, 0u8),
+        (corte, inicio_x + ancho_estado, fila_estado, fila_estado + 1, 1u8),
+    ];
+    crate::ui_desktop::registrar_estado(hits);
+
+    let derecha = Paragraph::new(vec![linea_estado, Line::from("")])
+        .alignment(Alignment::Right);
     f.render_widget(derecha, columnas[2]);
 }
