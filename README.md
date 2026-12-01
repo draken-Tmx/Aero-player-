@@ -19,10 +19,11 @@ Características
 
 ## Compatibilidad
 
-Sistema| Arquitectura| Estado
-Termux (Android)| ARM64| Probado
-Debian / Ubuntu| x86_64 / ARM64| Pendiente de pruebas
-Arch Linux| x86_64 / ARM64| Probado
+| Sistema | Arquitectura | Estado |
+|---|---|---|
+| Termux (Android) | ARM64 | Probado |
+| Debian / Ubuntu | x86_64 / ARM64 | Pendiente de pruebas |
+| Arch Linux | x86_64 / ARM64 | Probado |
 
 ## Requisitos
 
