@@ -1162,7 +1162,7 @@ fn main() -> io::Result<()> {
             let partes_reproductor = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
-                    Constraint::Min(14),
+                    Constraint::Length(14),
                     Constraint::Min(8),
                     Constraint::Length(5),
                 ])
