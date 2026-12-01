@@ -439,6 +439,23 @@ fn main() -> io::Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
+    {
+        let mut ultimo = (0u16, 0u16);
+        let mut estable = Instant::now();
+        let inicio = Instant::now();
+        loop {
+            let tam = crossterm::terminal::size().unwrap_or((0, 0));
+            if tam != ultimo {
+                ultimo = tam;
+                estable = Instant::now();
+            }
+            if estable.elapsed() >= Duration::from_millis(120) || inicio.elapsed() >= Duration::from_millis(500) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(16));
+        }
+    }
+
     let mut run = true;
     let mut modo = Modo::Full;
     let mut seleccion: usize = 0;
@@ -1581,7 +1598,7 @@ fn main() -> io::Result<()> {
         // TECLAS DE CONTROL
 
          
-        if event::poll(Duration::from_millis(30))? {
+        if event::poll(Duration::from_millis(16))? {
             match event::read()? {
                 Event::Key(key) => {
                     if matches!(modo, Modo::Search) {
