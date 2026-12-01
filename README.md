@@ -29,6 +29,7 @@ Reproductor de música para terminal desarrollado en Rust. Cuenta con una interf
 - Permisos para instalar paquetes.
 - Rust y Cargo.
 - Entorno compatible con PulseAudio.
+- Python 3 y FFmpeg para las descargas con Innertube.
 
 El instalador comprueba e instala las dependencias necesarias.
 
@@ -38,6 +39,21 @@ El instalador comprueba e instala las dependencias necesarias.
   <img src="assets/screenshots/theme-dark.jpg" width="48%">
   <img src="assets/screenshots/theme-custom.jpg" width="48%">
 </p>
+
+## Innertube
+
+`innertube.py` saca el audio sin cookies y lo guarda en mp3 con portada.
+
+```bash
+python3 innertube.py "https://youtu.be/..."
+```
+
+Para usarlo desde el downloader:
+
+```python
+from innertube import descargar
+descargar(link, ruta)
+```
 
 ## Instalación
 

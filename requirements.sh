@@ -69,6 +69,8 @@ case "$OS" in
         check_package pulseaudio
         check_package git
         check_package chafa
+        check_package python
+        check_package ffmpeg
         ;;
 
     debian)
@@ -80,6 +82,8 @@ case "$OS" in
         check_package libpulse-dev
         check_package git
         check_package libchafa-dev
+        check_package python3
+        check_package ffmpeg
         ;;
 
     arch)
@@ -91,6 +95,8 @@ case "$OS" in
         check_package libpulse
         check_package git
         check_package chafa
+        check_package python
+        check_package ffmpeg
         ;;
 esac
 
