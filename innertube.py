@@ -133,6 +133,65 @@ def info(texto):
     }
 
 
+def buscar(texto, limite=10):
+    vd = visitante()
+    body = {
+        "context": {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": "2.20260708.00.00",
+                "hl": "en",
+                "gl": "US",
+                "visitorData": vd,
+            }
+        },
+        "query": texto,
+    }
+    headers = {
+        "Content-Type": "application/json",
+        "X-YouTube-Client-Name": "1",
+        "X-YouTube-Client-Version": "2.20260708.00.00",
+        "User-Agent": UA,
+        "Origin": "https://www.youtube.com",
+        "X-Origin": "https://www.youtube.com",
+        "Referer": "https://www.youtube.com/",
+        "X-Goog-Visitor-Id": vd,
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    req = urllib.request.Request(
+        "https://www.youtube.com/youtubei/v1/search?prettyPrint=false",
+        data=json.dumps(body).encode(),
+        headers=headers,
+    )
+    data = json.load(urllib.request.urlopen(req, timeout=20))
+    secciones = (
+        data.get("contents", {})
+        .get("twoColumnSearchResultsRenderer", {})
+        .get("primaryContents", {})
+        .get("sectionListRenderer", {})
+        .get("contents", [])
+    )
+    resultados = []
+    for seccion in secciones:
+        for item in seccion.get("itemSectionRenderer", {}).get("contents", []):
+            video = item.get("videoRenderer")
+            if not video:
+                continue
+            miniaturas = video.get("thumbnail", {}).get("thumbnails", [])
+            resultados.append(
+                {
+                    "id": video.get("videoId", ""),
+                    "titulo": (video.get("title", {}).get("runs") or [{}])[0].get("text", ""),
+                    "autor": (video.get("ownerText", {}).get("runs") or [{}])[0].get("text", ""),
+                    "duracion": video.get("lengthText", {}).get("simpleText", ""),
+                    "miniatura": miniaturas[-1]["url"] if miniaturas else "",
+                }
+            )
+            if len(resultados) >= limite:
+                return resultados
+    return resultados
+
+
 def descargar(texto, carpeta, calidad="0",progreso=None):
     datos = info(texto)
     if not datos:
