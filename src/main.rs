@@ -614,7 +614,7 @@ fn main() -> io::Result<()> {
                 let secciones = Layout::default()
                     .direction(Direction::Vertical)
                     .constraints([
-                        Constraint::Length(19),
+                        Constraint::Min(19),
                         Constraint::Length(2),
                         Constraint::Length(3),
                         Constraint::Length(3),
@@ -1042,7 +1042,7 @@ fn main() -> io::Result<()> {
             let partes_reproductor = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
-                    Constraint::Length(14),
+                    Constraint::Min(14),
                     Constraint::Min(8),
                     Constraint::Length(5),
                 ])
