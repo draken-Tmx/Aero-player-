@@ -811,56 +811,84 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
         let cantidad = (area_wave.width as usize / 2).min(32);
         let altura = area_wave.height as usize;
 
-        let mut filas = vec![String::new(); altura];
-
-        if !espectro_actual.is_empty() && cantidad > 0 {
+        if !espectro_actual.is_empty() && cantidad > 0 && altura > 0 {
             if alturas_suaves.len() != cantidad {
                 alturas_suaves = vec![0.0; cantidad];
             }
 
             let maximo = espectro_actual
                 .iter()
+                .skip(1)
                 .map(|(_, valor)| valor.abs())
                 .fold(0.0_f32, f32::max)
                 .max(0.000001);
 
-            for i in 0..cantidad {
-                let inicio = i * espectro_actual.len() / cantidad;
-                let fin = ((i + 1) * espectro_actual.len() / cantidad)
-                    .max(inicio + 1)
-                    .min(espectro_actual.len());
-
-                let pico = espectro_actual[inicio..fin]
-                    .iter()
-                    .map(|(_, valor)| valor.abs())
-                    .fold(0.0_f32, f32::max);
-
-                let normalizado = (pico / maximo).clamp(0.0, 1.0);
-
-                let objetivo = ((normalizado * 3.0).sqrt() * altura as f32)
-                   .clamp(0.0, altura as f32);
-
-                alturas_suaves[i] =
-                    alturas_suaves[i] * 0.65 + objetivo * 0.35;
+            let f_min = 35.0_f32;
+            let f_max = 16000.0_f32;
+            let mut bordes = Vec::with_capacity(cantidad + 1);
+            for i in 0..=cantidad {
+                let t = i as f32 / cantidad as f32;
+                bordes.push(f_min * (f_max / f_min).powf(t));
             }
 
-            for fila in 0..altura {
-                for nivel in &alturas_suaves {
-                    let alto = nivel.round() as usize;
+            for i in 0..cantidad {
+                let lo = bordes[i];
+                let hi = bordes[i + 1];
+                let mut pico = 0.0_f32;
+                for (freq, valor) in espectro_actual {
+                    if *freq >= lo && *freq < hi {
+                        pico = pico.max(valor.abs());
+                    }
+                }
+                let norm = (pico / maximo).clamp(0.0, 1.0);
+                let perceptivo = norm.powf(0.35);
+                let objetivo = perceptivo * altura as f32;
+                let previo = alturas_suaves[i];
+                let factor = if objetivo > previo { 0.55 } else { 0.08 };
+                alturas_suaves[i] = previo + (objetivo - previo) * factor;
+            }
 
-                    if fila >= altura.saturating_sub(alto) {
-                        filas[fila].push_str("█ ");
+            let total_w = cantidad as u16 * 2;
+            let offset = area_wave.width.saturating_sub(total_w) / 2;
+            let x0 = area_wave.x + offset;
+
+            let tick = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as u64
+                / 140;
+
+            for i in 0..cantidad {
+                let h = (alturas_suaves[i].round() as u16).min(area_wave.height);
+                let x = x0 + i as u16 * 2;
+                if x >= area_wave.x + area_wave.width {
+                    break;
+                }
+                for y in 0..h {
+                    let py = area_wave.y + area_wave.height - 1 - y;
+                    let h1 = (x as u64).wrapping_mul(374761393)
+                        ^ (py as u64).wrapping_mul(668265263)
+                        ^ tick.wrapping_mul(2654435761);
+                    let h2 = h1.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    let bit = if (h2 >> 33) & 1 == 0 { "0" } else { "1" };
+                    let brillo = if (h2 >> 40) & 3 == 0 {
+                        Style::default().fg(color_portada).add_modifier(Modifier::BOLD)
                     } else {
-                        filas[fila].push_str("  ");
+                        Style::default().fg(color_portada)
+                    };
+                    if let Some(cell) = f.buffer_mut().cell_mut((x, py)) {
+                        cell.set_symbol(bit);
+                        cell.set_style(brillo);
+                    }
+                    if x + 1 < area_wave.x + area_wave.width {
+                        if let Some(cell) = f.buffer_mut().cell_mut((x + 1, py)) {
+                            cell.set_symbol(bit);
+                            cell.set_style(brillo);
+                        }
                     }
                 }
             }
         }
-        let visualizador = Paragraph::new(filas.join("\n"))
-            .style(Style::default().fg(color_portada))
-            .alignment(Alignment::Center);
-
-        f.render_widget(visualizador, area_wave);
 
             // CONTROLES
 
