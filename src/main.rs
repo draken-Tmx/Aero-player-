@@ -1800,7 +1800,7 @@ fn main() -> io::Result<()> {
                                 Modo::Search => Modo::Full,
                             };
                         }
-                        KeyCode::Char('i') => {
+                        KeyCode::Char('i') | KeyCode::Up => {
                             if seleccion > 0 {
                                 seleccion -= 1;
 
@@ -1810,7 +1810,7 @@ fn main() -> io::Result<()> {
                             }
                         }
 
-                        KeyCode::Char('k') => {
+                        KeyCode::Char('k') | KeyCode::Down => {
                             if seleccion < biblioteca.len().saturating_sub(1) {
                                 seleccion += 1;
 
