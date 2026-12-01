@@ -29,7 +29,7 @@ use std::io::{BufRead, BufReader,Write};
 use std::process::{Command, Stdio};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use crossterm::{
@@ -76,6 +76,8 @@ use symphonia::core::{
 };
 
 use symphonia::default::get_probe;
+use symphonia::core::formats::{SeekMode, SeekTo};
+use symphonia::core::units::Time;
 
 use psimple::Simple;
 use pulse::sample::{Format, Spec};
@@ -172,6 +174,7 @@ fn reproducir(
     tx:mpsc::Sender<Vec<(f32,f32)>>,
     tx_progreso: mpsc::Sender<(f64, f64)>,
     tx_fin: mpsc::Sender<()>,
+    seek_ms: Arc<AtomicU64>,
 ){
     let mut muestras_fft: Vec<f32> = Vec::with_capacity(2048);
     let archivo=match File::open(&ruta){
@@ -267,6 +270,26 @@ fn reproducir(
         }
         if !activo.load(Ordering::Relaxed){
             break;
+        }
+        let objetivo = seek_ms.load(Ordering::Relaxed);
+        if objetivo != u64::MAX {
+            let segs = objetivo / 1000;
+            let frac = (objetivo % 1000) as f64 / 1000.0;
+            if formato
+                .seek(
+                    SeekMode::Accurate,
+                    SeekTo::Time {
+                        time: Time::new(segs, frac),
+                        track_id: Some(id_pista),
+                    },
+                )
+                .is_ok()
+            {
+                let _ = decodificador.reset();
+                muestras_fft.clear();
+                muestras_reproducidas = objetivo * frecuencia as u64 / 1000;
+            }
+            seek_ms.store(u64::MAX, Ordering::Relaxed);
         }
         let paquete = match formato.next_packet() {
             Ok(paquete) => paquete,
@@ -503,6 +526,7 @@ fn main() -> io::Result<()> {
 
     let mut run = true;
     let mut tecla_pendiente: Option<crossterm::event::KeyEvent> = None;
+    let mut arrastre_barra: Option<(u16, u16)> = None;
     let mut modo = Modo::Full;
     let mut seleccion: usize = 0;
     let mut inicio_lista: usize = 0;
@@ -541,6 +565,7 @@ fn main() -> io::Result<()> {
 
     let mut audio_activo: Option<Arc<AtomicBool>> = None;
     let mut audio_pausado: Option<Arc<AtomicBool>> = None;
+    let seek_ms = Arc::new(AtomicU64::new(u64::MAX));
     let (tx, rx) = mpsc::channel::<Vec<(f32, f32)>>();
     let (tx_progreso, rx_progreso) = mpsc::channel::<(f64, f64)>();
     let (tx_fin, rx_fin) = mpsc::channel::<()>();
@@ -726,6 +751,7 @@ fn main() -> io::Result<()> {
             let tx_progreso_audio = tx_progreso.clone();
             let tx_fin_audio = tx_fin.clone();
             let ruta_audio = ruta.clone();
+            let seek_audio = Arc::clone(&seek_ms);
 
             std::thread::spawn(move || {
                 reproducir(
@@ -735,6 +761,7 @@ fn main() -> io::Result<()> {
                     tx_audio,
                     tx_progreso_audio,
                     tx_fin_audio,
+                    seek_audio,
                 );
             });
 
@@ -768,7 +795,7 @@ fn main() -> io::Result<()> {
                                 .map(|(c, _)| c);
                             if let Some((r, g, b)) = elegido {
                                 color_inicio = color_portada;
-                                color_objetivo = Color::Rgb(r, g, b);
+                                color_objetivo = ui_desktop::saturar(Color::Rgb(r, g, b), 0.5, 0.55);
                                 inicio_transicion=Instant::now();
                             }
 
@@ -2020,6 +2047,7 @@ fn main() -> io::Result<()> {
                             let tx_audio = tx.clone();
                             let tx_progreso_audio = tx_progreso.clone();
                             let tx_fin_audio = tx_fin.clone();
+                            let seek_audio = Arc::clone(&seek_ms);
 
                             std::thread::spawn(move || {
                                 reproducir(
@@ -2029,6 +2057,7 @@ fn main() -> io::Result<()> {
                                     tx_audio,
                                     tx_progreso_audio,
                                     tx_fin_audio,
+                                    seek_audio,
                                 );
                             });
 
@@ -2065,7 +2094,7 @@ fn main() -> io::Result<()> {
                                                 .map(|(c, _)| c);
                                             if let Some((r, g, b)) = elegido {
                                                 color_inicio = color_portada;
-                                                color_objetivo = Color::Rgb(r, g, b);
+                                                color_objetivo = ui_desktop::saturar(Color::Rgb(r, g, b), 0.5, 0.55);
                                                 inicio_transicion=Instant::now();
                                             }
 
@@ -2114,7 +2143,15 @@ fn main() -> io::Result<()> {
                             }
                         }
                         MouseEventKind::Down(MouseButton::Left) => {
-                            if let Some(idx) = ui_desktop::tab_en(m.column, m.row) {
+                            if let Some((bx, bw)) = ui_desktop::progreso_en(m.column, m.row) {
+                                arrastre_barra = Some((bx, bw));
+                                if duracion_total > 0.0 {
+                                    let rel = (m.column.saturating_sub(bx)) as f64 / bw.max(1) as f64;
+                                    let rel = rel.clamp(0.0, 1.0);
+                                    tiempo_actual = rel * duracion_total;
+                                    seek_ms.store((rel * duracion_total * 1000.0) as u64, Ordering::Relaxed);
+                                }
+                            } else if let Some(idx) = ui_desktop::tab_en(m.column, m.row) {
                                 match idx {
                                     0 => {
                                         modo = Modo::Full;
@@ -2166,6 +2203,21 @@ fn main() -> io::Result<()> {
                                 }
                             }
                         }
+                        MouseEventKind::Drag(MouseButton::Left) => {
+                            if let Some((bx, bw)) = arrastre_barra {
+                                if duracion_total > 0.0 {
+                                    let rel = (m.column.saturating_sub(bx))
+                                        .min(bw.saturating_sub(1)) as f64
+                                        / bw.max(1) as f64;
+                                    let rel = rel.clamp(0.0, 1.0);
+                                    tiempo_actual = rel * duracion_total;
+                                    seek_ms.store((rel * duracion_total * 1000.0) as u64, Ordering::Relaxed);
+                                }
+                            }
+                        }
+                        MouseEventKind::Up(MouseButton::Left) => {
+                            arrastre_barra = None;
+                        }
                         _ => {}
                     }
                 }
@@ -2180,6 +2232,7 @@ fn main() -> io::Result<()> {
         activo.store(false, Ordering::Relaxed);
     }
 
+    rpc.clear();
     execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen)?;
     disable_raw_mode()?;
 

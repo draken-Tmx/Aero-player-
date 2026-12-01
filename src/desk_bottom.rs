@@ -52,6 +52,16 @@ pub fn draw(f: &mut Frame, area: Rect, state: &AppState) {
 
     f.render_widget(Paragraph::new(Line::from(tramos)), columnas[0]);
 
+    let marca = (ratio * ancho.saturating_sub(1) as f64).round() as u16;
+    if let Some(cell) = f
+        .buffer_mut()
+        .cell_mut((columnas[0].x + marca, columnas[0].y))
+    {
+        cell.set_symbol("●");
+        cell.set_fg(acento(state.color_portada));
+    }
+    crate::ui_desktop::registrar_progreso(columnas[0].x, columnas[0].y, ancho);
+
     let tiempos = format!(
         "{} / {}",
         formato_tiempo(state.tiempo_actual),

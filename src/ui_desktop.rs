@@ -15,6 +15,7 @@ use std::sync::Mutex;
 
 static TABS_HIT: Mutex<Vec<(u16, u16, u16, u16, usize)>> = Mutex::new(Vec::new());
 static TABLE_HIT: Mutex<Option<(u16, u16, u16, u16, usize)>> = Mutex::new(None);
+static PROGRESS_HIT: Mutex<Option<(u16, u16, u16)>> = Mutex::new(None);
 
 pub fn registrar_tabs(hits: Vec<(u16, u16, u16, u16, usize)>) {
     if let Ok(mut g) = TABS_HIT.lock() {
@@ -32,6 +33,22 @@ pub fn tab_en(col: u16, row: u16) -> Option<usize> {
 pub fn registrar_tabla(x: u16, y: u16, w: u16, h: u16, inicio: usize) {
     if let Ok(mut g) = TABLE_HIT.lock() {
         *g = Some((x, y, w, h, inicio));
+    }
+}
+
+pub fn registrar_progreso(x: u16, y: u16, w: u16) {
+    if let Ok(mut g) = PROGRESS_HIT.lock() {
+        *g = Some((x, y, w));
+    }
+}
+
+pub fn progreso_en(col: u16, row: u16) -> Option<(u16, u16)> {
+    let g = PROGRESS_HIT.lock().ok()?;
+    let (x, y, w) = (*g)?;
+    if col >= x && col < x.saturating_add(w) && row == y {
+        Some((x, w))
+    } else {
+        None
     }
 }
 
@@ -71,33 +88,23 @@ pub fn escalar(color: Color, objetivo: u8) -> Color {
     }
 }
 
-pub fn tinte(color: Color, valor: u8) -> Color {
-    match color {
-        Color::Rgb(r, g, b) => {
-            let (h, s, _) = rgb_a_hsv(r, g, b);
-            hsv_a_rgb(h, s.max(0.45), valor as f32 / 255.0)
-        }
-        _ => Color::Rgb(valor, valor, valor),
-    }
-}
-
 pub fn fondo(color: Color) -> Color {
-    tinte(color, 22)
+    escalar(color, 22)
 }
 
 pub fn panel(color: Color) -> Color {
-    tinte(color, 32)
+    escalar(color, 32)
 }
 
 pub fn panel2(color: Color) -> Color {
-    tinte(color, 44)
+    escalar(color, 44)
 }
 
 pub fn borde(color: Color) -> Color {
-    tinte(color, 88)
+    escalar(color, 88)
 }
 
-fn rgb_a_hsv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
+pub fn rgb_a_hsv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
     let rf = r as f32 / 255.0;
     let gf = g as f32 / 255.0;
     let bf = b as f32 / 255.0;
@@ -117,7 +124,7 @@ fn rgb_a_hsv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
     (if h < 0.0 { h + 360.0 } else { h }, s, max)
 }
 
-fn hsv_a_rgb(h: f32, s: f32, v: f32) -> Color {
+pub fn hsv_a_rgb(h: f32, s: f32, v: f32) -> Color {
     let c = v * s;
     let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
     let m = v - c;
@@ -135,9 +142,9 @@ fn hsv_a_rgb(h: f32, s: f32, v: f32) -> Color {
         (c, 0.0, x)
     };
     Color::Rgb(
-        (((r + m) * 255.0).round() as u8),
-        (((g + m) * 255.0).round() as u8),
-        (((b + m) * 255.0).round() as u8),
+        ((r + m) * 255.0).round() as u8,
+        ((g + m) * 255.0).round() as u8,
+        ((b + m) * 255.0).round() as u8,
     )
 }
 
@@ -151,9 +158,20 @@ pub fn saturar(color: Color, min_sat: f32, min_val: f32) -> Color {
     }
 }
 
+pub fn mezcla(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    match (a, b) {
+        (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) => {
+            let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+            Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
+        }
+        _ => a,
+    }
+}
+
 pub fn acento(color: Color) -> Color {
     match color {
-        Color::Rgb(r, g, b) => saturar(Color::Rgb(r, g, b), 0.55, 0.72),
+        Color::Rgb(_, _, _) => escalar(color, 165),
         Color::White => Color::Rgb(216, 214, 232),
         _ => ACCENT,
     }
@@ -205,7 +223,7 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
 
     let right = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(54), Constraint::Percentage(46)])
+        .constraints([Constraint::Length(6), Constraint::Min(1)])
         .split(cols_main[1]);
 
     if state.busqueda_activa {
