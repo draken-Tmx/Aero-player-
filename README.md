@@ -183,7 +183,7 @@ Este módulo permite consultar metadatos, identificar formatos de audio y obtene
 
 Su integración ofrece una alternativa al método tradicional de descarga mediante yt-dlp, ampliando las opciones disponibles y aportando mayor flexibilidad al sistema de descargas.
 
-El módulo fue incorporado gracias a la contribución de[DiegoLeo-commits](https://github.com/DiegoLeo-commits).
+El módulo fue incorporado gracias a la contribución de [DiegoLeo-commits](https://github.com/DiegoLeo-commits).
 
 5. Seguridad y privacidad
 
