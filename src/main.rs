@@ -1571,7 +1571,7 @@ fn main() -> io::Result<()> {
             // CONTROLES
 
             let controles = Paragraph::new(
-                "[j] Previous  [k] Down [i]Up  [L] Next  [/] Search  [Esc] Exit search"
+                "[j] Prev  [k] Down [i] Up  [l] Next  [Space] Play  [/] Search"
             )
             .style(
                 Style::default()
@@ -1585,7 +1585,7 @@ fn main() -> io::Result<()> {
             // BARRA INFERIOR
 
             let estado = Paragraph::new(
-                "[Q] to quit | [Enter] to select | [Space] to pause | [m] Switch mode | [s] YouTube"
+                "[Q] to quit | [Space] play/pause | [m] Switch mode | [s] YouTube"
             )
             .style(
                 Style::default().fg(Color::Gray)
@@ -1837,14 +1837,6 @@ fn main() -> io::Result<()> {
                             }
                         }
 
-                        KeyCode::Char(' ') => {
-                            if let Some(pausado) = &audio_pausado {
-                                let estado = pausado.load(Ordering::Relaxed);
-                                pausado.store(!estado, Ordering::Relaxed);
-                                rpc_update(&mut rpc, &nombre_actual, tiempo_actual, duracion_total, !estado);
-                            }
-                        }
-
                         KeyCode::Char('a') => {
                             automatico = !automatico;
                         }
@@ -1857,11 +1849,24 @@ fn main() -> io::Result<()> {
                         }
 
 
-                        KeyCode::Enter
+                        KeyCode::Char(' ')
                             | KeyCode::Char('j')
                             | KeyCode::Char('J')
                             | KeyCode::Char('l')
                             | KeyCode::Char('L') => {
+
+                            if key.code == KeyCode::Char(' ') {
+                                let es_actual = !biblioteca.is_empty()
+                                    && biblioteca.get(seleccion).map(|s| s.as_str()) == Some(nombre_actual.as_str());
+                                if es_actual {
+                                    if let Some(pausado) = &audio_pausado {
+                                        let estado = pausado.load(Ordering::Relaxed);
+                                        pausado.store(!estado, Ordering::Relaxed);
+                                        rpc_update(&mut rpc, &nombre_actual, tiempo_actual, duracion_total, !estado);
+                                        continue;
+                                    }
+                                }
+                            }
 
                             if biblioteca.is_empty() {
                                 continue;

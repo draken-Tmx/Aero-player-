@@ -935,7 +935,7 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
             // CONTROLES
 
             let controles = Paragraph::new(
-                "[j] Previous  [k] Down [i]Up  [L] Next  [/] Search  [Esc] Exit search"
+                "[j] Prev  [k] Down [i] Up  [l] Next  [Space] Play  [/] Search"
             )
             .style(
                 Style::default()
@@ -949,7 +949,7 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
             // BARRA INFERIOR
 
             let estado = Paragraph::new(
-                "[Q] to quit | [Enter] to select | [Space] to pause | [m] Switch mode | [s] YouTube"
+                "[Q] to quit | [Space] play/pause | [m] Switch mode | [s] YouTube"
             )
             .style(
                 Style::default().fg(Color::Gray)
