@@ -19,7 +19,7 @@ elif [ -f /etc/os-release ]; then
         debian|ubuntu) OS="debian" ;;
         arch) OS="arch" ;;
         *)
-            echo "System jot supported: ${ID:-unknown}"
+            echo "System not supported: ${ID:-unknown}"
             exit 1
             ;;
     esac
@@ -70,8 +70,11 @@ case "$OS" in
         check_package git
         check_package chafa
         check_package python
+        check_package python-yt-dlp
         check_package ffmpeg
+        check_package nodejs
         ;;
+
 
     debian)
         check_package rustc
@@ -83,7 +86,9 @@ case "$OS" in
         check_package git
         check_package libchafa-dev
         check_package python3
+        check_package yt-dlp
         check_package ffmpeg
+        check_package nodejs
         ;;
 
     arch)
@@ -96,8 +101,11 @@ case "$OS" in
         check_package git
         check_package chafa
         check_package python
+        check_package yt-dlp
         check_package ffmpeg
+        check_package nodejs
         ;;
+
 esac
 
 # No hay paquetes pendientes

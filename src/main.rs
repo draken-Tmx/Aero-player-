@@ -1,5 +1,6 @@
 
 // IMPORTS
+use serde_json::Value;
 mod config;
 use std::sync::mpsc;
 use std::time::{Duration,Instant};
@@ -12,13 +13,20 @@ use spectrum_analyzer::scaling::divide_by_N;
 use std::fs;
 use std::fs::File;
 use std::io;
+use std::io::{BufRead, BufReader,Write};
+use std::process::{Command, Stdio};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 
 use crossterm::{
-    event::{self, Event, KeyCode},
+    event::{
+        self,
+        Event,
+        KeyCode,
+        EnableBracketedPaste,
+    },
     execute,
     terminal::{
         enable_raw_mode,
@@ -55,12 +63,17 @@ use symphonia::default::get_probe;
 
 use psimple::Simple;
 use pulse::sample::{Format, Spec};
-
 struct Gota {
     x: u16,
     y: f32,
     velocidad: f32,
     longitud: u16,
+}
+#[derive(Clone,Copy)]
+enum Modo {
+    Full,
+    Compact,
+    Download,
 }
 
 //REPRODUCCION
@@ -162,7 +175,7 @@ fn reproducir(
 
     let audio = match Simple::new(
         None,
-        "Aero Player",
+        "Aero Player Full Mode",
         pulse::stream::Direction::Playback,
         None,
         "PlayBack",
@@ -292,7 +305,11 @@ fn main() -> io::Result<()> {
     biblioteca.sort();
 
     enable_raw_mode()?;
-    execute!(io::stdout(), EnterAlternateScreen)?;
+    execute!(
+    io::stdout(),
+        EnterAlternateScreen,
+        EnableBracketedPaste
+    )?;
 
     let picker = Picker::from_query_stdio().unwrap();
 
@@ -301,14 +318,21 @@ fn main() -> io::Result<()> {
     let mut terminal = Terminal::new(backend)?;
 
     let mut run = true;
+    let mut modo = Modo::Full;
     let mut seleccion: usize = 0;
     let mut inicio_lista: usize = 0;
     let mut aleatorio = false;
     let mut automatico = false;
-
+    let mut url_descarga = String::new();
+    let mut progreso_descarga = 0.0;
+    let mut descargando = false;
+    let mut estado_descarga = String::new();
+    let mut ruta_cookies: Option<String> = None;
     let mut portada_estado: Option<StatefulProtocol> = None;
     let mut color_portada = Color::White;
-
+    let mut logo_estado = image::load_from_memory(include_bytes!("../assets/logo.jpg"))
+        .ok()
+        .map(|imagen| picker.new_resize_protocol(imagen));
     let mut nombre_actual = String::from("Nothing Playing");
     let mut nombre_anterior_titulo = String::new();
     let mut desplazamiento_titulo: usize = 0;
@@ -319,6 +343,32 @@ fn main() -> io::Result<()> {
     let (tx, rx) = mpsc::channel::<Vec<(f32, f32)>>();
     let (tx_progreso, rx_progreso) = mpsc::channel::<(f64, f64)>();
     let (tx_fin, rx_fin) = mpsc::channel::<()>();
+    let (tx_descarga, rx_descarga) = mpsc::channel::<String>();
+    let ruta_downloader = std::env::var("HOME")
+        .map(|home| format!("{}/.local/share/aero-player/downloader.py", home))
+        .unwrap_or_else(|_| "downloader.py".to_string());
+    let mut proceso_downloader = Command::new("python3")
+        .arg(&ruta_downloader)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut entrada_downloader = proceso_downloader.stdin.take().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::Other, "No se pudo abrir stdin de Python")
+    })?;
+    let salida_downloader = proceso_downloader.stdout.take().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::Other, "No se pudo abrir stdout de Python")
+    })?;
+    let tx_downloader = tx_descarga.clone();
+    std::thread::spawn(move || {
+        let lector = BufReader::new(salida_downloader);
+
+        for linea in lector.lines() {
+            if let Ok(linea) = linea {
+                let _ = tx_downloader.send(linea);
+            }
+        }
+    });
     let mut tiempo_actual = 0.0;
     let mut duracion_total = 0.0;
     let mut espectro_actual: Vec<(f32, f32)> = Vec::new();
@@ -335,6 +385,72 @@ fn main() -> io::Result<()> {
         while let Ok((actual,total))=rx_progreso.try_recv(){
             tiempo_actual=actual;
             duracion_total=total;
+        }
+        if let Ok(mensaje) = rx_descarga.try_recv() {
+            if let Ok(datos) = serde_json::from_str::<Value>(&mensaje) {
+                match datos["tipo"].as_str().unwrap_or("") {
+                    "progreso" => {
+                        progreso_descarga =
+                            datos["porcentaje"].as_f64().unwrap_or(0.0);
+                        estado_descarga = "Downloading..".to_string();
+                    }
+
+                    "completo" => {
+                        descargando = false;
+                        url_descarga.clear();
+                        progreso_descarga = 100.0;
+                        let titulo = datos["titulo"]
+                            .as_str()
+                            .unwrap_or("Unknown Song");
+
+                        estado_descarga = format!("Downloaded: {}", titulo);
+
+                        if let Ok(canciones) = fs::read_dir(&ruta_musica) {
+                            biblioteca.clear();
+
+                            let formatos = [
+                                "mp3", "flac", "wav", "ogg",
+                                "opus", "m4a", "aac", "aiff",
+                                "alac", "ape", "mp2",
+                            ];
+
+                            for cancion in canciones.flatten() {
+                                if !cancion.file_type()
+                                    .map(|tipo| tipo.is_file())
+                                    .unwrap_or(false)
+                                {
+                                    continue;
+                                }
+
+                                let ruta = cancion.path();
+
+                                let extension = ruta
+                                    .extension()
+                                    .and_then(|ext| ext.to_str())
+                                    .unwrap_or("")
+                                    .to_lowercase();
+
+                                if formatos.contains(&extension.as_str()) {
+                                    biblioteca.push(
+                                        cancion.file_name().to_string_lossy().to_string()
+                                    );
+                                }
+                            }
+
+                            biblioteca.sort();
+                        }
+                    }
+                    "error" => {
+                        descargando = false;
+                        estado_descarga = datos["mensaje"]
+                            .as_str()
+                            .unwrap_or("Error de descarga")
+                            .to_string();
+                    }
+
+                    _ => {}
+                }
+            }
         }
             if rx_fin.try_recv().is_ok() && automatico && !biblioteca.is_empty() {
               seleccion = if aleatorio{
@@ -422,18 +538,246 @@ fn main() -> io::Result<()> {
                     );
                 }
             }
+            let area=f.area();
 
-            let area = f.area();
+            if let Modo::Compact = modo {
+                let ventana = Block::default()
+                    .title(" Aero Player Compact ")
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(color_portada))
+                    .style(Style::default().bg(Color::Black));
+
+                let dentro = ventana.inner(area);
+                f.render_widget(ventana, area);
+
+                let secciones = Layout::default()
+                    .direction(Direction::Vertical)
+                    .constraints([
+                        Constraint::Length(19),
+                        Constraint::Length(2),
+                        Constraint::Length(3),
+                        Constraint::Length(3),
+                        Constraint::Min(5),
+                    ])
+                    .split(dentro);
+
+                // PORTADA
+                let bloque_portada = Block::default()
+                    .title(" NOW PLAYING ")
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(color_portada));
+
+                let area_portada = bloque_portada.inner(secciones[0]);
+                f.render_widget(bloque_portada, secciones[0]);
+
+                let segundos_actual = tiempo_actual as u64;
+                let segundos_total = duracion_total as u64;
+
+                let tiempo = format!(
+                    "{:02}:{:02}",
+                    segundos_actual / 60,
+                    segundos_actual % 60
+                );
+
+                let total = format!(
+                    "{:02}:{:02}",
+                    segundos_total / 60,
+                    segundos_total % 60
+                );
+
+                let proporcion = if duracion_total > 0.0 {
+                    (tiempo_actual / duracion_total).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+
+                let ancho_barra = (secciones[2].width as usize).saturating_sub(16);
+                let llenos = (proporcion * ancho_barra as f64) as usize;
+
+                let barra = format!(
+                    "{}{}",
+                    "━".repeat(llenos),
+                    "─".repeat(ancho_barra.saturating_sub(llenos))
+                );
+
+                let progreso = Paragraph::new(format!(
+                    "{:<5} {} {:>5}",
+                    tiempo,
+                    barra,
+                    total
+                ))
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(color_portada));
+
+                f.render_widget(progreso, secciones[2]);
+
+                let estado_modos = Paragraph::new(format!(
+                    "[r] SHUFFLE: {}  [a] AUTO: {} ",
+                    if aleatorio { "ON" } else { "OFF" },
+                    if automatico { "ON" } else { "OFF" }
+                ))
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(color_portada));
+
+                f.render_widget(estado_modos, secciones[1]);
+
+                if let Some(portada) = portada_estado.as_mut() {
+                    f.render_stateful_widget(
+                        StatefulImage::default(),
+                        area_portada,
+                        portada,
+                    );
+                }
+
+                // PLAYLIST
+                let items_compactos: Vec<ListItem> = biblioteca
+                    .iter()
+                    .enumerate()
+                    .skip(inicio_lista)
+                    .map(|(i, cancion)| {
+                        let estilo = if i == seleccion {
+                            Style::default()
+                                .fg(Color::Black)
+                                .bg(color_portada)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(Color::White)
+                        };
+
+                        ListItem::new(format!(" {}", cancion))
+                            .style(estilo)
+                    })
+                    .collect();
+
+                let playlist = List::new(items_compactos)
+                    .block(
+                        Block::default()
+                            .title(" PLAYLIST ")
+                            .borders(Borders::ALL)
+                            .border_style(
+                                Style::default().fg(color_portada)
+                            )
+                    );
+                f.render_widget(playlist, secciones[4]);
+
+                // CONTROLES
+                let controles = Paragraph::new(
+                    "[j] Previous  [SPACE] Play/Pause  [l] Next [i] Up  [k] Down  [m] Switch mode"
+                )
+                .alignment(Alignment::Center)
+                .block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(color_portada))
+                );
+
+                f.render_widget(controles, secciones[3]);
+
+                return;
+            }
+
+            if let Modo::Download = modo {
+
+                let marco = Block::default()
+                    .title(" Aero Player Download")
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(color_portada))
+                    .style(Style::default().bg(Color::Black));
+
+                let dentro = marco.inner(area);
+                f.render_widget(marco, area);
+
+                let bloques = Layout::default()
+                    .direction(Direction::Vertical)
+                    .constraints([
+                        Constraint::Min(0),
+                        Constraint::Length(2),
+                        Constraint::Length(9),
+                        Constraint::Length(2),
+                        Constraint::Length(4),
+                        Constraint::Length(1),
+                        Constraint::Length(1),
+                        Constraint::Min(0),
+                    ])
+                    .split(dentro);
+
+                let encabezado = Paragraph::new("AERO")
+                    .alignment(Alignment::Center)
+                    .style(
+                        Style::default()
+                            .fg(color_portada)
+                            .add_modifier(Modifier::BOLD)
+                    );
+
+                let subtitulo = Paragraph::new("M U S I C   O N L Y")
+                    .alignment(Alignment::Center)
+                    .style(Style::default().fg(color_portada));
+
+                let campo = Paragraph::new(if url_descarga.is_empty() {
+                    "Paste URL here..."
+                } else {
+                    &url_descarga
+                })
+                .alignment(Alignment::Left)
+                .block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(color_portada))
+                );
+
+                let estado = Paragraph::new(if estado_descarga.is_empty() {
+                    "Waiting for URL..."
+                } else {
+                    &estado_descarga
+                })
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(Color::Gray));
+                let porcentaje = Paragraph::new(
+                    format!("{:.1}%", progreso_descarga)
+                )
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(color_portada));
+
+                let ayuda = Paragraph::new(
+                    "[Enter] Confirm  [Esc] exit"
+                )
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(Color::DarkGray));
+
+                f.render_widget(encabezado, bloques[1]);
+
+                if let Some(logo) = logo_estado.as_mut() {
+                    let area_logo = Layout::default()
+                        .direction(Direction::Horizontal)
+                        .constraints([
+                            Constraint::Min(0),
+                            Constraint::Length(24),
+                            Constraint::Min(0),
+                        ])
+                        .split(bloques[2])[1];
+
+                    f.render_stateful_widget(
+                        StatefulImage::default(),
+                        area_logo,
+                        logo,
+                    );
+                }
+                f.render_widget(subtitulo, bloques[3]);
+                f.render_widget(campo, bloques[4]);
+                f.render_widget(estado, bloques[5]);
+                f.render_widget(porcentaje,bloques[6]);
+                f.render_widget(ayuda, bloques[7]);
+                return;
+            }
 
             let ventana = Block::default()
-                .title(" Aero Player ")
+                .title(" Aero Player Full Mode ")
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(color_portada))
                 .style(
                     Style::default()
                         .bg(Color::Black)
                 );
-
             let dentro = ventana.inner(area);
             f.render_widget(ventana, area);
 
@@ -452,7 +796,7 @@ fn main() -> io::Result<()> {
             // MENU SUPERIOR
 
             let menu = Paragraph::new(format!(
-                "SHUFFLE: {}  |  AUTO: {} ",
+                "[r] SHUFFLE: {}  | [a] AUTO: {} ",
                 if aleatorio { "ON" } else { "OFF" },
                 if automatico { "ON" } else { "OFF" },
             ))
@@ -669,7 +1013,7 @@ fn main() -> io::Result<()> {
 
             let informacion = Paragraph::new(vec![
                 Line::from(titulo_visible),
-                Line::from("AERO PLAYER  |  Now Playing"),
+                Line::from(" "),
             ])
             .style(Style::default().fg(color_portada))
             .alignment(Alignment::Center);
@@ -791,21 +1135,21 @@ fn main() -> io::Result<()> {
             // CONTROLES
 
             let controles = Paragraph::new(
-                "J=> Previous K=> Down i=> Up L=> Next R=> Shuffle A=> Auto"
+                "J=> Previous      K=> Down       i=> Up       L=> Next"
             )
             .style(
                 Style::default()
                     .fg(Color::White)
                     .bg(Color::Black)
             )
-            .alignment(Alignment::Left);
+            .alignment(Alignment::Center);
 
             f.render_widget(controles, secciones[3]);
 
             // BARRA INFERIOR
 
             let estado = Paragraph::new(
-                " Controls  | [Q] to quit | [Enter] to select | [Space] to pause"
+                "[Q] to quit | [Enter] to select | [Space] to pause | [m] Switch mode"
             )
             .style(
                 Style::default().fg(Color::Gray)
@@ -817,169 +1161,245 @@ fn main() -> io::Result<()> {
 
         // TECLAS DE CONTROL
 
+         
         if event::poll(Duration::from_millis(30))? {
-            if let Event::Key(key) = event::read()? {
-            match key.code {
-                KeyCode::Char('q') => {
-                    run = false;
+            match event::read()? {
+                Event::Key(key) => {
+                    match key.code {
+                        codigo if matches!(modo, Modo::Download) => {
+                            match codigo {
+                                KeyCode::Char(c) => {
+                                    url_descarga.push(c);
+                                }
 
-                    if let Some(activo) = audio_activo.take() {
-                        activo.store(false, Ordering::Relaxed);
-                    }
-                }
+                                KeyCode::Backspace => {
+                                    url_descarga.pop();
+                                }
+                                KeyCode::Enter => {
+                                    if descargando {
+                                        estado_descarga = "Download already in progress.".to_string();
+                                    } else {
+                                        let valida = url::Url::parse(&url_descarga)
+                                            .map(|url| {
+                                                matches!(url.scheme(), "http" | "https")
+                                                    && url.host_str().is_some()
+                                            })
+                                            .unwrap_or(false);
 
-                // SUBIR
+                                        if valida {
+                                            descargando = true;
+                                            progreso_descarga = 0.0;
+                                            estado_descarga = "Starting download...".to_string();
+                                        let solicitud = serde_json::json!({
+                                            "url": &url_descarga,
+                                            "destino": &ruta_musica,
+                                            "cookies": &ruta_cookies
+                                        });
 
-                KeyCode::Char('i') => {
-                    if seleccion > 0 {
-                        seleccion -= 1;
+                                        if let Err(error) = writeln!(entrada_downloader, "{}", solicitud)
+                                            .and_then(|_| entrada_downloader.flush())
+                                        {
+                                            descargando = false;
+                                            estado_descarga = format!("Failed to send download: {}", error);
+                                        }
+                                        } else {
+                                            estado_descarga = "Invalid URL.".to_string();
+                                        }
+                                    }
+                                }
+                                KeyCode::Esc => {
+                                    modo = Modo::Full;
+                                }
 
-                        if seleccion < inicio_lista {
-                            inicio_lista = seleccion;
-                        }
-                    }
-                }
-
-                // BAJAR
-
-                KeyCode::Char('k') => {
-                    if seleccion < biblioteca.len().saturating_sub(1) {
-                        seleccion += 1;
-
-                        if seleccion >= inicio_lista + alto_biblioteca {
-                            inicio_lista = seleccion +1 -alto_biblioteca;
-                        }
-                    }
-                }
-
-                // PAUSAR
-                KeyCode::Char(' ')=>{
-                        if let Some(pausado)=&audio_pausado{
-                            let estado=pausado.load(Ordering::Relaxed);
-                            pausado.store(!estado,Ordering::Relaxed);
-                        }
-                }
-
-                KeyCode::Char('a')=>{
-                        automatico=!automatico;
-                }
-
-
-                KeyCode::Char('r')=>{
-                        aleatorio=!aleatorio;
-                }
-
-
-                KeyCode::Enter | KeyCode::Char('j') | KeyCode::Char('l') | KeyCode::Char('L') => {
-                        if biblioteca.is_empty() {
-                        continue;
-                        }
-                        // ANTERIOR
-                        match key.code {
-                            KeyCode::Char('j') => {
-                                 if seleccion == 0 {
-                                     seleccion = biblioteca.len() - 1;
-                                 } else {
-                                     seleccion -= 1;
-                                 }
-
-                                 if seleccion < inicio_lista {
-                                     inicio_lista = seleccion;
-                                 }else if seleccion>=inicio_lista+10{
-                                    inicio_lista=seleccion.saturating_sub(9);
-                                 }
+                                _ => {}
                             }
-                            // SIGUIENTE
-                            KeyCode::Char('l') | KeyCode::Char('L') => {
-                                seleccion = if aleatorio{
-                                    siguiente_aleatoria(seleccion,biblioteca.len())
-                                }else{
-                                   (seleccion+1)%biblioteca.len()
+                        }
+                        KeyCode::Char('q') => {
+                            run = false;
+                            if let Some(activo) = audio_activo.take() {
+                                activo.store(false, Ordering::Relaxed);
+                            }
+                        }
+
+                        KeyCode::Char('m') => {
+                            modo = match modo {
+                                Modo::Full => Modo::Compact,
+
+                                Modo::Compact => {
+                                    let home = std::env::var("HOME").unwrap_or_default();
+
+                                    let descargas = if std::env::var_os("TERMUX_VERSION").is_some() {
+                                        format!("{home}/storage/downloads")
+                                    } else {
+                                        format!("{home}/Downloads")
+                                    };
+
+                                    let ruta = format!("{descargas}/cookies.txt");
+
+                                    ruta_cookies = if std::path::Path::new(&ruta).is_file() {
+                                        Some(ruta)
+                                    } else {
+                                        None
+                                    };
+
+                                    Modo::Download
+                                }
+
+                                Modo::Download => Modo::Full,
+                            };
+                        }
+                        KeyCode::Char('i') => {
+                            if seleccion > 0 {
+                                seleccion -= 1;
+
+                                if seleccion < inicio_lista {
+                                    inicio_lista = seleccion;
+                                }
+                            }
+                        }
+
+                        KeyCode::Char('k') => {
+                            if seleccion < biblioteca.len().saturating_sub(1) {
+                                seleccion += 1;
+
+                                if seleccion >= inicio_lista + alto_biblioteca {
+                                    inicio_lista = seleccion + 1 - alto_biblioteca;
+                                }
+                            }
+                        }
+
+                        KeyCode::Char(' ') => {
+                            if let Some(pausado) = &audio_pausado {
+                                let estado = pausado.load(Ordering::Relaxed);
+                                pausado.store(!estado, Ordering::Relaxed);
+                            }
+                        }
+
+                        KeyCode::Char('a') => {
+                            automatico = !automatico;
+                        }
+
+                        KeyCode::Char('r') => {
+                            aleatorio = !aleatorio;
+                        }
+                        KeyCode::Char(c) if matches!(modo, Modo::Download) => { 
+                            url_descarga.push(c);
+                        }
+
+
+                        KeyCode::Enter
+                            | KeyCode::Char('j')
+                            | KeyCode::Char('J')
+                            | KeyCode::Char('l')
+                            | KeyCode::Char('L') => {
+
+                            if biblioteca.is_empty() {
+                                continue;
+                            }
+
+                            if matches!(key.code, KeyCode::Char('j') | KeyCode::Char('J')) {
+                                seleccion = if seleccion == 0 {
+                                    biblioteca.len() - 1
+                                } else {
+                                    seleccion - 1
                                 };
-
-                                if seleccion >=inicio_lista+ alto_biblioteca{
-                                    inicio_lista = seleccion+1-alto_biblioteca;
-                                } else if seleccion >= inicio_lista + 10 {
-                                    inicio_lista = seleccion - 9;
-                                }
                             }
 
-                            _ => {}
+                            if matches!(key.code, KeyCode::Char('l') | KeyCode::Char('L')) {
+                                seleccion = if aleatorio {
+                                    siguiente_aleatoria(seleccion, biblioteca.len())
+                                } else {
+                                    (seleccion + 1) % biblioteca.len()
+                                };
+                            }
+
+                            if seleccion >= inicio_lista + alto_biblioteca {
+                                inicio_lista = seleccion + 1 - alto_biblioteca;
+                            } else if seleccion < inicio_lista {
+                                inicio_lista = seleccion;
+                            }
+
+                            let ruta = format!(
+                                "{}/{}",
+                                ruta_musica,
+                                biblioteca[seleccion]
+                            );
+
+                            nombre_actual = biblioteca[seleccion].clone();
+
+                            if let Some(activo) = audio_activo.take() {
+                                activo.store(false, Ordering::Relaxed);
+                            }
+
+                            let activo = Arc::new(AtomicBool::new(true));
+                            let pausado = Arc::new(AtomicBool::new(false));
+
+                            let pausado_hilo = Arc::clone(&pausado);
+                            let activo_hilo = Arc::clone(&activo);
+
+                            audio_pausado = Some(pausado);
+                            audio_activo = Some(activo);
+
+                            let ruta_audio = ruta.clone();
+                            let tx_audio = tx.clone();
+                            let tx_progreso_audio = tx_progreso.clone();
+                            let tx_fin_audio = tx_fin.clone();
+
+                            std::thread::spawn(move || {
+                                reproducir(
+                                    ruta_audio,
+                                    activo_hilo,
+                                    pausado_hilo,
+                                    tx_audio,
+                                    tx_progreso_audio,
+                                    tx_fin_audio,
+                                );
+                            });
+
+                            color_portada = Color::White;
+                            portada_estado = None;
+
+                            if let Ok(archivo) = read_from_path(&ruta) {
+                                if let Some(tag) = archivo.primary_tag() {
+                                    if let Some(portada) = tag.pictures().first() {
+                                        if let Ok(imagen) = image::load_from_memory(portada.data()) {
+                                            let mut colores = std::collections::HashMap::new();
+
+                                            for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels() {
+                                                let color = (pixel[0], pixel[1], pixel[2]);
+                                                *colores.entry(color).or_insert(0usize) += 1;
+                                            }
+
+                                            if let Some((&(r, g, b), _)) =
+                                                colores.iter().max_by_key(|(_, cantidad)| *cantidad)
+                                            {
+                                                color_portada = Color::Rgb(r, g, b);
+                                            }
+
+                                            portada_estado = Some(
+                                                picker.new_resize_protocol(imagen)
+                                            );
+                                        }
+                                    }
+                                }
+                            }
                         }
-
-                    let ruta = format!(
-                        "{}/{}",
-                        ruta_musica,
-                        biblioteca[seleccion]
-                        
-                    );
-                    nombre_actual=biblioteca[seleccion].clone();
-
-                    // DETENER CANCIÓN ANTERIOR
-
-                    if let Some(activo) = audio_activo.take() {
-                        activo.store(false, Ordering::Relaxed);
+                        _ => {}
                     }
+                }
 
-                    // INICIAR NUEVA REPRODUCCIÓN
-
-                    let activo = Arc::new(AtomicBool::new(true));
-                    let pausado = Arc::new(AtomicBool::new(false));
-                    let pausado_hilo = Arc::clone(&pausado);
-                    audio_pausado = Some(pausado);
-                    let activo_hilo = Arc::clone(&activo);
-
-                    audio_activo = Some(activo);
-                    let ruta_audio=ruta.clone();
-                    let tx_audio=tx.clone();
-                    let tx_progreso_audio=tx_progreso.clone();
-                    let tx_fin_audio = tx_fin.clone();
-
-
-                    std::thread::spawn(move || {
-                        reproducir(ruta_audio,activo_hilo, pausado_hilo,tx_audio,tx_progreso_audio,tx_fin_audio);
-                    });
-
-                    // CARGAR PORTADA
-
-                    color_portada = Color::White;
-
-                    if let Ok(archivo) = read_from_path(&ruta) {
-                        if let Some(tag) = archivo.primary_tag() {
-                            if let Some(portada) = tag.pictures().first() {
-                                if let Ok(imagen) = image::load_from_memory(portada.data()) {
-                                    let mut colores = std::collections::HashMap::new();
-
-                                    for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels() {
-                                        let color = (pixel[0], pixel[1], pixel[2]);
-                                        *colores.entry(color).or_insert(0usize) += 1;
-                                    }
-
-                                    if let Some((&(r, g, b), _)) =
-                                        colores.iter().max_by_key(|(_, cantidad)| *cantidad)
-                                    {
-                                        color_portada = Color::Rgb(r, g, b);
-                                    }
-
-                                    portada_estado = Some(
-                                        picker.new_resize_protocol(imagen)
-                                    );
-                                }
-                            }
-                        }
+                Event::Paste(texto) => {
+                    if matches!(modo, Modo::Download) {
+                        url_descarga = texto.trim().to_string();
                     }
                 }
 
                 _ => {}
             }
         }
-
-        }
     }
-
-    
-
-
+    drop(entrada_downloader);
+    let _ = proceso_downloader.wait();
     if let Some(activo) = audio_activo {
         activo.store(false, Ordering::Relaxed);
     }

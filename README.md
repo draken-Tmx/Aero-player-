@@ -1,8 +1,8 @@
-# Aero Player
+### Aero Player
 
-Reproductor de música para terminal desarrollado en Rust. Cuenta con una interfaz interactiva (TUI), reproducción de audio, visualización de espectro y carátulas de álbumes.
+ Reproductor de música para terminal desarrollado en Rust. Cuenta con una interfaz interactiva (TUI), reproducción de audio, visualización de espectro, carátulas de álbumes y descarga de música.
 
-## Características
+Características
 
 - Interfaz interactiva para terminal.
 - Reproducción de archivos de audio.
@@ -12,7 +12,10 @@ Reproductor de música para terminal desarrollado en Rust. Cuenta con una interf
 - Barra de progreso y duración de pistas.
 - Controles de reproducción y pausa.
 - Configuración persistente de la biblioteca musical.
-- Tema dinamico
+- Temas dinámicos.
+- Descarga de audio desde YouTube.
+- Progreso de descarga en tiempo real.
+- Descargador persistente en Python para evitar iniciar el proceso en cada descarga.
 
 ## Compatibilidad
 
@@ -26,19 +29,37 @@ Reproductor de música para terminal desarrollado en Rust. Cuenta con una interf
 
 - Conexión a internet.
 - Git.
-- Permisos para instalar paquetes.
 - Rust y Cargo.
+- Python 3.
+- yt-dlp.
+- FFmpeg.
+- Node.js.
 - Entorno compatible con PulseAudio.
 - Python 3 y FFmpeg para las descargas con Innertube.
 
-El instalador comprueba e instala las dependencias necesarias.
+El proyecto incluye "requirements.sh", un script que comprueba las dependencias necesarias y permite instalar los paquetes faltantes.
 
-## Temas dinamicos
+Sistemas contemplados por el script:
+
+- Termux.
+- Debian / Ubuntu.
+- Arch Linux.
+
+### Modos
+
 
 <p align="center">
-  <img src="assets/screenshots/theme-dark.jpg" width="48%">
-  <img src="assets/screenshots/theme-custom.jpg" width="48%">
+  <img src="assets/screenshots/full.jpg" width="85%">
+</p>Compact Mode
+
+<p align="center">
+  <img src="assets/screenshots/compact.jpg" width="85%">
+</p>Download Mode
+
+<p align="center">
+  <img src="assets/screenshots/download.jpg" width="85%">
 </p>
+
 
 ## Innertube
 
@@ -48,87 +69,171 @@ El instalador comprueba e instala las dependencias necesarias.
 python3 innertube.py "https://youtu.be/..."
 ```
 
-Para usarlo desde el downloader:
-
-```python
-from innertube import descargar
-descargar(link, ruta)
-```
 
 ## Instalación
+==
 
 ### Termux (Android)
-
-```bash
+``````bash
 pkg update
 pkg install git
 termux-setup-storage
+
 git clone https://github.com/draken-Tmx/Aero-player-.git
-cd aero-player
+cd Aero-player-
+
 chmod +x install.sh
 ./install.sh
 ``````
-## Debian/Ubuntu
+### Debian / Ubuntu
 ```bash
 sudo apt install git
+
 git clone https://github.com/draken-Tmx/Aero-player-.git
-cd aero-player
+cd Aero-player-
+
 chmod +x install.sh
 ./install.sh
-````
-## Arch Linux
+``````
+### Arch Linux
 ```bash
 sudo pacman -S git
+
 git clone https://github.com/draken-Tmx/Aero-player-.git
-cd aero-player
+cd Aero-player-
+
 chmod +x install.sh
 ./install.sh
 ``````
- ## Configuración
+### Configuración
 
-- Aero Player guarda su configuración en:
+Aero Player guarda su configuración en:
 
-```~/.config/aero-player/config.json```
+``~/.config/aero-player/config.json``
 
-Si ingresaste una ruta incorrecta para tu carpeta de música, podés eliminar el archivo de configuración:
+La primera vez que se inicia, solicita la ruta de la carpeta de música.
 
+Si necesitás volver a configurar la biblioteca, podés eliminar el archivo:
 ```bash
-
 rm ~/.config/aero-player/config.json
 ``````
-- Luego, iniciá Aero Player nuevamente:
+Al iniciar nuevamente, Aero Player solicitará la ruta otra vez.
 
-```bash
-aero-player
-```
+### Configuración de cookies de YouTube
 
-- El reproductor te volverá a solicitar la ruta de tu carpeta de música.
+Aero Player permite utilizar cookies de YouTube para realizar descargas que requieren autenticación.
 
-## USO 
+Las cookies permiten que "yt-dlp" utilice una sesión de YouTube iniciada en el navegador, sin tener que introducir las credenciales de Google en Aero Player.
 
-- Una vez instalado, ejecuta:
+1. Iniciar sesión en YouTube
+
+1. Abrí Firefox o Chrome.
+2. Entrá en [Youtube](https://www.youtube.com).
+3. Iniciá sesión con tu cuenta de Google.
+4. Comprobá que YouTube reconoce tu sesión.
+
+2. Exportar las cookies
+
+Para exportar las cookies necesitás una extensión de navegador que permita guardarlas en formato Netscape ("cookies.txt").
+
+Podés buscar una extensión como Get cookies.txt LOCALLY en la tienda oficial de extensiones de tu navegador.
+
+- Chrome:[Chrome Web Store](https://chromewebstore.google.com/)
+- Firefox:[FireFox Add-ons](https://addons.mozilla.org/)
+
+Antes de instalar una extensión, comprobá su autor, permisos y reputación. Evitá extensiones desconocidas o que soliciten permisos innecesarios.
+
+## Una vez instalada:
+
+1. Abrí YouTube en la misma sesión donde iniciaste sesión.
+2. Utilizá la extensión para exportar las cookies del sitio.
+3. Seleccioná el formato "cookies.txt" o Netscape, si ofrece esa opción.
+4. Guardá el archivo con el nombre exacto "cookies.txt".
+
+Importante: no compartas este archivo. Contiene datos de sesión que pueden permitir acceder a tu cuenta.
+
+3. Colocar el archivo
+
+Aero Player busca automáticamente "cookies.txt" en una ubicación específica según el sistema operativo.
+
+### Termux (Android)
+
+`~/storage/downloads/cookies.txt`
+
+Si todavía no configuraste el acceso al almacenamiento de Android, ejecutá:
+
+`termux-setup-storage`
+
+Después guardá o copiá el archivo en "~/storage/downloads/".
+
+### Debian / Ubuntu / Arch Linux
+
+~/Downloads/cookies.txt
+
+Si la carpeta no existe, podés crearla:
+
+`mkdir -p ~/Downloads`
+
+4. Comprobar la instalación
+
+Verificá que el archivo exista:
+
+## En Termux:
+
+`ls -lh ~/storage/downloads/cookies.txt`
+
+## En Linux:
+
+`ls -lh ~/Downloads/cookies.txt`
+
+Si el archivo aparece, Aero Player podrá detectarlo al iniciar una descarga.
+
+5. Seguridad y privacidad
+
+- Nunca publiques "cookies.txt" en GitHub.
+- No lo compartas con otras personas.
+- No lo envíes por chats ni lo subas a servicios públicos.
+- No introduzcas tus credenciales de Google en herramientas de terceros.
+- Si sospechás que el archivo fue expuesto, cerrá las sesiones correspondientes desde la configuración de seguridad de tu cuenta de Google.
+
+Aero Player utiliza el archivo localmente y no necesita almacenar tu contraseña de Google.
+
+Si no existe "cookies.txt", el reproductor intentará realizar la descarga sin cookies.
+
+
+## Uso
+
+Una vez instalado, ejecutá:
 
 `aero-player`
 
-- La primera vez Aero-player solicitara la ruta de tu carpeta de musica.
-- La configuracion se guarda para siempre.
+### Actualizaciones
 
-- Si compilaste mediante `./install.sh` puedes actualizar el programa ejecutando: 
+Si instalaste Aero Player mediante `install.sh`, podés actualizarlo ejecutando:
 
 `aero-update`
 
-## Compilacion manual
+El actualizador obtiene los cambios del repositorio, comprueba las dependencias, recompila el programa y actualiza los archivos instalados.
+
+### Descargador
+
+Aero Player utiliza `downloader.py` como proceso persistente para gestionar las descargas.
+
+El proceso se inicia junto con el reproductor y permanece disponible para recibir solicitudes. Esto evita tener que iniciar Python e importar yt-dlp desde cero en cada descarga.
+
+### Compilación manual
+
+Para compilar el proyecto:
 ```bash
 cargo build --release
 ``````
 
-## El ejecutable estara disponible en: 
+El ejecutable estará disponible en:
 ```bash
 target/release/aero-player
 ``````
+---
 
+Aero Player se encuentra en desarrollo. Se irán incorporando nuevas funciones y mejoras con el tiempo.
 
-- Aero-player se encuentra en desarrollo y con el tiempo se iran agregando mas funciones.
-
-
-- draken-Tmx
+draken-Tmx
