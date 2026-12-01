@@ -2,6 +2,10 @@
 
  Reproductor de música para terminal desarrollado en Rust. Cuenta con una interfaz interactiva (TUI), reproducción de audio, visualización de espectro, carátulas de álbumes y descarga de música.
 
+<p align="center">
+  <img src="assets/screenshots/aero-demo.gif" width="85%">
+</p>
+
 Características
 
 - Interfaz interactiva para terminal.
