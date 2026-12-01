@@ -650,8 +650,18 @@ fn main() -> io::Result<()> {
                     ])
                     .split(dentro);
 
-                let entrada = Paragraph::new(format!("> {}", consulta_youtube))
-                    .style(Style::default().fg(Color::White))
+                let texto_busqueda = if consulta_youtube.is_empty() {
+                    "Busca una cancion de internet...".to_string()
+                } else {
+                    format!("> {}", consulta_youtube)
+                };
+
+                let entrada = Paragraph::new(texto_busqueda)
+                    .style(Style::default().fg(if consulta_youtube.is_empty() {
+                        Color::DarkGray
+                    } else {
+                        Color::White
+                    }))
                     .block(
                         Block::default()
                             .borders(Borders::ALL)
