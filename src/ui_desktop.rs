@@ -13,6 +13,23 @@ use ratatui::{
 use ratatui_image::{StatefulImage, protocol::StatefulProtocol};
 use std::time::{Duration, Instant};
 
+use std::cell::RefCell;
+
+#[derive(Default)]
+struct Spring {
+    y: Vec<f32>,
+    v: Vec<f32>,
+    target: Vec<f32>,
+    last: Option<Instant>,
+}
+
+thread_local! {
+    static SPRING: RefCell<Spring> = RefCell::new(Spring::default());
+}
+
+const VBLOQUES: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+
+
 pub fn render(f: &mut Frame, state: &mut AppState) {
     let biblioteca = state.biblioteca;
     let mut seleccion = *state.seleccion;
@@ -808,22 +825,19 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
 
         f.render_widget(wave, paneles[0]);
 
-        let cantidad = (area_wave.width as usize / 2).min(32);
+        let cantidad = (area_wave.width as usize / 3).min(32);
         let altura = area_wave.height as usize;
 
         if !espectro_actual.is_empty() && cantidad > 0 && altura > 0 {
-            if alturas_suaves.len() != cantidad {
-                alturas_suaves = vec![0.0; cantidad];
-            }
-
             let maximo = espectro_actual
                 .iter()
                 .skip(1)
                 .map(|(_, valor)| valor.abs())
-                .fold(0.0_f32, f32::max)
-                .max(0.000001);
+                .fold(0.0_f32, f32::max);
+            let silencio = maximo < 0.004;
+            let maximo = maximo.max(0.000001);
 
-            let f_min = 35.0_f32;
+            let f_min = 30.0_f32;
             let f_max = 16000.0_f32;
             let mut bordes = Vec::with_capacity(cantidad + 1);
             for i in 0..=cantidad {
@@ -831,63 +845,91 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
                 bordes.push(f_min * (f_max / f_min).powf(t));
             }
 
-            for i in 0..cantidad {
-                let lo = bordes[i];
-                let hi = bordes[i + 1];
-                let mut pico = 0.0_f32;
-                for (freq, valor) in espectro_actual {
-                    if *freq >= lo && *freq < hi {
-                        pico = pico.max(valor.abs());
-                    }
+            SPRING.with(|cell| {
+                let mut st = cell.borrow_mut();
+                let ahora = Instant::now();
+                let dt = st
+                    .last
+                    .map(|l| ahora.duration_since(l).as_secs_f32())
+                    .unwrap_or(0.016)
+                    .clamp(0.004, 0.08);
+                st.last = Some(ahora);
+
+                if st.y.len() != cantidad {
+                    st.y = vec![0.0; cantidad];
+                    st.v = vec![0.0; cantidad];
+                    st.target = vec![0.0; cantidad];
                 }
-                let norm = (pico / maximo).clamp(0.0, 1.0);
-                let perceptivo = norm.powf(0.35);
-                let objetivo = perceptivo * altura as f32;
-                let previo = alturas_suaves[i];
-                let factor = if objetivo > previo { 0.55 } else { 0.08 };
-                alturas_suaves[i] = previo + (objetivo - previo) * factor;
-            }
 
-            let total_w = cantidad as u16 * 2;
-            let offset = area_wave.width.saturating_sub(total_w) / 2;
-            let x0 = area_wave.x + offset;
-
-            let tick = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis() as u64
-                / 140;
-
-            for i in 0..cantidad {
-                let h = (alturas_suaves[i].round() as u16).min(area_wave.height);
-                let x = x0 + i as u16 * 2;
-                if x >= area_wave.x + area_wave.width {
-                    break;
-                }
-                for y in 0..h {
-                    let py = area_wave.y + area_wave.height - 1 - y;
-                    let h1 = (x as u64).wrapping_mul(374761393)
-                        ^ (py as u64).wrapping_mul(668265263)
-                        ^ tick.wrapping_mul(2654435761);
-                    let h2 = h1.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                    let bit = if (h2 >> 33) & 1 == 0 { "0" } else { "1" };
-                    let brillo = if (h2 >> 40) & 3 == 0 {
-                        Style::default().fg(color_portada).add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default().fg(color_portada)
-                    };
-                    if let Some(cell) = f.buffer_mut().cell_mut((x, py)) {
-                        cell.set_symbol(bit);
-                        cell.set_style(brillo);
+                let alpha = (-dt / 0.085).exp();
+                for i in 0..cantidad {
+                    let lo = bordes[i];
+                    let hi = bordes[i + 1];
+                    let mut pico = 0.0_f32;
+                    for (freq, valor) in espectro_actual {
+                        if *freq >= lo && *freq < hi {
+                            pico = pico.max(valor.abs());
+                        }
                     }
-                    if x + 1 < area_wave.x + area_wave.width {
-                        if let Some(cell) = f.buffer_mut().cell_mut((x + 1, py)) {
-                            cell.set_symbol(bit);
-                            cell.set_style(brillo);
+                    let norm = (pico / maximo).clamp(0.0, 1.0);
+                    let perceptivo = if silencio { 0.0 } else { norm.powf(0.35) };
+                    let raw = if perceptivo < 0.03 { 0.0 } else { perceptivo };
+                    st.target[i] = alpha * st.target[i] + (1.0 - alpha) * raw;
+                }
+
+                let flow_k = 0.18f32;
+                let mut flowed = vec![0.0f32; cantidad];
+                for i in 0..cantidad {
+                    let cur = st.target[i];
+                    let left = if i > 0 { st.target[i - 1] } else { cur };
+                    let right = if i + 1 < cantidad { st.target[i + 1] } else { cur };
+                    flowed[i] = (cur + flow_k * (left + right - 2.0 * cur)).clamp(0.0, 1.0);
+                }
+
+                let k = 38.0f32;
+                let zeta = 0.62f32;
+                let c = 2.0 * k.sqrt() * zeta;
+                for i in 0..cantidad {
+                    let a = k * (flowed[i] - st.y[i]) - c * st.v[i];
+                    st.v[i] += a * dt;
+                    st.y[i] = (st.y[i] + st.v[i] * dt).clamp(0.0, 1.0);
+                }
+
+                let per = 3u16;
+                let total_w = cantidad as u16 * per;
+                let x0 = area_wave.x + area_wave.width.saturating_sub(total_w) / 2;
+
+                for i in 0..cantidad {
+                    let x = x0 + i as u16 * per;
+                    if x + 1 >= area_wave.x + area_wave.width {
+                        break;
+                    }
+                    let alto_f = st.y[i] * altura as f32;
+                    let llenas = alto_f.floor() as u16;
+                    let frac = alto_f - llenas as f32;
+
+                    for fila in 0..altura as u16 {
+                        let py = area_wave.y + area_wave.height - 1 - fila;
+                        let nivel = if fila < llenas {
+                            8
+                        } else if fila == llenas && frac > 0.0 {
+                            (frac * 8.0 + 0.5).floor().clamp(0.0, 8.0) as usize
+                        } else {
+                            0
+                        };
+                        if nivel == 0 {
+                            continue;
+                        }
+                        let simbolo = VBLOQUES[nivel];
+                        for dx in 0..2u16 {
+                            if let Some(cell) = f.buffer_mut().cell_mut((x + dx, py)) {
+                                cell.set_symbol(&simbolo.to_string());
+                                cell.set_fg(color_portada);
+                            }
                         }
                     }
                 }
-            }
+            });
         }
 
             // CONTROLES
