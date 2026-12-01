@@ -1664,7 +1664,7 @@ fn main() -> io::Result<()> {
             match event::read()? {
                 Event::Key(key) => {
                     if matches!(modo, Modo::Search) {
-                        let key = if key.code == KeyCode::Char(' ') {
+                        let key = if key.code == KeyCode::Char(' ') && !resultados_youtube.is_empty() {
                             crossterm::event::KeyEvent::new(KeyCode::Enter, key.modifiers)
                         } else {
                             key
