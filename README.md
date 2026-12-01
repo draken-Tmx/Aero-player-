@@ -3,7 +3,7 @@
  Reproductor de música para terminal desarrollado en Rust. Cuenta con una interfaz interactiva (TUI), reproducción de audio, visualización de espectro, carátulas de álbumes y descarga de música.
 
 <p align="center">
-  <img src="assets/screenshots/aero-demo.gif" width="85%">
+  <img src="assets/screenshots/aero-demo.gif?v=4" width="100%">
 </p>
 
 Características
@@ -56,12 +56,10 @@ Sistemas contemplados por el script:
 - Debian / Ubuntu.
 - Arch Linux.
 
-### Modos
-
-Desktop Mode (pantallas anchas y mouse)
+### Modos (pantallas anchas y mouse)
 
 <p align="center">
-  <img src="assets/screenshots/aero-demo.gif" width="85%">
+  <img src="assets/screenshots/desktop.jpg" width="85%">
 </p>
 
 En desktop las teclas son:
