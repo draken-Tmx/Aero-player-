@@ -19,7 +19,7 @@ elif [ -f /etc/os-release ]; then
         debian|ubuntu) OS="debian" ;;
         arch) OS="arch" ;;
         *)
-            echo "System jot supported: ${ID:-unknown}"
+            echo "System not supported: ${ID:-unknown}"
             exit 1
             ;;
     esac
