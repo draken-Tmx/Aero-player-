@@ -38,6 +38,10 @@ use crossterm::{
         Event,
         KeyCode,
         EnableBracketedPaste,
+        EnableMouseCapture,
+        DisableMouseCapture,
+        MouseButton,
+        MouseEventKind,
     },
     execute,
     terminal::{
@@ -466,7 +470,8 @@ fn main() -> io::Result<()> {
     execute!(
     io::stdout(),
         EnterAlternateScreen,
-        EnableBracketedPaste
+        EnableBracketedPaste,
+        EnableMouseCapture
     )?;
 
     let picker = Picker::from_query_stdio().unwrap();
@@ -497,6 +502,7 @@ fn main() -> io::Result<()> {
     }
 
     let mut run = true;
+    let mut tecla_pendiente: Option<crossterm::event::KeyEvent> = None;
     let mut modo = Modo::Full;
     let mut seleccion: usize = 0;
     let mut inicio_lista: usize = 0;
@@ -508,7 +514,7 @@ fn main() -> io::Result<()> {
     let mut seleccion_youtube: usize = 0;
     let mut buscando_youtube = false;
     let mut aleatorio = false;
-    let mut automatico = false;
+    let mut automatico = true;
     let mut url_descarga = String::new();
     let mut progreso_descarga = 0.0;
     let mut descargando = false;
@@ -1660,8 +1666,15 @@ fn main() -> io::Result<()> {
         // TECLAS DE CONTROL
 
          
-        if event::poll(Duration::from_millis(16))? {
-            match event::read()? {
+        let evento = if let Some(k) = tecla_pendiente.take() {
+            Some(Event::Key(k))
+        } else if event::poll(Duration::from_millis(16))? {
+            Some(event::read()?)
+        } else {
+            None
+        };
+        if let Some(evento) = evento {
+            match evento {
                 Event::Key(key) => {
                     if matches!(modo, Modo::Search) {
                         let key = if key.code == KeyCode::Char(' ') && !resultados_youtube.is_empty() {
@@ -2077,6 +2090,86 @@ fn main() -> io::Result<()> {
                     }
                 }
 
+                Event::Mouse(m) => {
+                    if !es_desktop() {
+                        continue;
+                    }
+                    match m.kind {
+                        MouseEventKind::ScrollUp => {
+                            if !matches!(modo, Modo::Download | Modo::Search) && seleccion > 0 {
+                                seleccion -= 1;
+                                if seleccion < inicio_lista {
+                                    inicio_lista = seleccion;
+                                }
+                            }
+                        }
+                        MouseEventKind::ScrollDown => {
+                            if !matches!(modo, Modo::Download | Modo::Search)
+                                && seleccion + 1 < biblioteca.len()
+                            {
+                                seleccion += 1;
+                                if seleccion >= inicio_lista + alto_biblioteca {
+                                    inicio_lista = seleccion + 1 - alto_biblioteca;
+                                }
+                            }
+                        }
+                        MouseEventKind::Down(MouseButton::Left) => {
+                            if let Some(idx) = ui_desktop::tab_en(m.column, m.row) {
+                                match idx {
+                                    0 => {
+                                        modo = Modo::Full;
+                                        busqueda_activa = false;
+                                    }
+                                    1 => {
+                                        modo = Modo::Full;
+                                        busqueda_activa = true;
+                                        consulta.clear();
+                                        seleccion_busqueda = 0;
+                                    }
+                                    2 => {
+                                        modo = Modo::Search;
+                                        consulta_youtube.clear();
+                                        resultados_youtube.clear();
+                                        seleccion_youtube = 0;
+                                    }
+                                    3 => {
+                                        modo = Modo::Download;
+                                        let home = std::env::var("HOME").unwrap_or_default();
+                                        let descargas = if std::env::var_os("TERMUX_VERSION").is_some() {
+                                            format!("{home}/storage/downloads")
+                                        } else {
+                                            format!("{home}/Downloads")
+                                        };
+                                        let ruta = format!("{descargas}/cookies.txt");
+                                        ruta_cookies = if std::path::Path::new(&ruta).is_file() {
+                                            Some(ruta)
+                                        } else {
+                                            None
+                                        };
+                                    }
+                                    _ => {}
+                                }
+                            } else if !matches!(modo, Modo::Download | Modo::Search) {
+                                if let Some(idx) = ui_desktop::fila_en(m.column, m.row) {
+                                    if idx < biblioteca.len() {
+                                        seleccion = idx;
+                                        if seleccion >= inicio_lista + alto_biblioteca {
+                                            inicio_lista = seleccion + 1 - alto_biblioteca;
+                                        } else if seleccion < inicio_lista {
+                                            inicio_lista = seleccion;
+                                        }
+                                        tecla_pendiente = Some(crossterm::event::KeyEvent::new(
+                                            KeyCode::Char(' '),
+                                            crossterm::event::KeyModifiers::NONE,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
                 _ => {}
             }
         }
@@ -2087,7 +2180,7 @@ fn main() -> io::Result<()> {
         activo.store(false, Ordering::Relaxed);
     }
 
-    execute!(io::stdout(), LeaveAlternateScreen)?;
+    execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen)?;
     disable_raw_mode()?;
 
     Ok(())

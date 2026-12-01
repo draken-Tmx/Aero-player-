@@ -11,6 +11,40 @@ pub const TEXT: Color = Color::Rgb(216, 214, 232);
 pub const MUTED: Color = Color::Rgb(138, 135, 160);
 pub const ACCENT: Color = Color::Rgb(115, 154, 237);
 
+use std::sync::Mutex;
+
+static TABS_HIT: Mutex<Vec<(u16, u16, u16, u16, usize)>> = Mutex::new(Vec::new());
+static TABLE_HIT: Mutex<Option<(u16, u16, u16, u16, usize)>> = Mutex::new(None);
+
+pub fn registrar_tabs(hits: Vec<(u16, u16, u16, u16, usize)>) {
+    if let Ok(mut g) = TABS_HIT.lock() {
+        *g = hits;
+    }
+}
+
+pub fn tab_en(col: u16, row: u16) -> Option<usize> {
+    let g = TABS_HIT.lock().ok()?;
+    g.iter()
+        .find(|(x0, x1, y0, y1, _)| col >= *x0 && col < *x1 && row >= *y0 && row < *y1)
+        .map(|(_, _, _, _, i)| *i)
+}
+
+pub fn registrar_tabla(x: u16, y: u16, w: u16, h: u16, inicio: usize) {
+    if let Ok(mut g) = TABLE_HIT.lock() {
+        *g = Some((x, y, w, h, inicio));
+    }
+}
+
+pub fn fila_en(col: u16, row: u16) -> Option<usize> {
+    let g = TABLE_HIT.lock().ok()?;
+    let (x, y, w, h, inicio) = (*g)?;
+    if col >= x && col < x.saturating_add(w) && row >= y && row < y.saturating_add(h) {
+        Some(inicio + (row - y) as usize)
+    } else {
+        None
+    }
+}
+
 use std::sync::OnceLock;
 static FONT_SIZE: OnceLock<(u16, u16)> = OnceLock::new();
 

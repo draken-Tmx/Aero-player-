@@ -64,6 +64,13 @@ pub fn draw(f: &mut Frame, area: Rect, state: &mut AppState) {
 
     let alto = area.height.saturating_sub(2).max(1) as usize;
     *state.alto_biblioteca = alto;
+    crate::ui_desktop::registrar_tabla(
+        area.x,
+        area.y + 1,
+        area.width.saturating_sub(1),
+        alto as u16,
+        *state.inicio_lista,
+    );
 
     let inicio = (*state.inicio_lista).min(state.biblioteca.len());
     let seleccion = *state.seleccion;
