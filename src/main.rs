@@ -5,6 +5,12 @@ mod config;
 mod rpc;
 mod ui_draken;
 mod ui_desktop;
+mod desk_top;
+mod desk_tabs;
+mod desk_cover;
+mod desk_table;
+mod desk_spectrum;
+mod desk_bottom;
 use std::sync::mpsc;
 use std::time::{Duration,Instant};
 use spectrum_analyzer::{
@@ -112,6 +118,7 @@ pub struct AppState<'a> {
     pub aleatorio: bool,
     pub automatico: bool,
     pub portada_estado: &'a mut Option<StatefulProtocol>,
+    pub portada_aspecto: f32,
     pub espectro_actual: &'a [(f32, f32)],
     pub alturas_suaves: &'a mut Vec<f32>,
     pub busqueda_activa: bool,
@@ -434,6 +441,10 @@ fn main() -> io::Result<()> {
     )?;
 
     let picker = Picker::from_query_stdio().unwrap();
+    {
+        let (fw, fh) = picker.font_size();
+        ui_desktop::set_font_size(fw, fh);
+    }
 
     let stdout = io::stdout();
     let backend = CrosstermBackend::new(stdout);
@@ -475,6 +486,7 @@ fn main() -> io::Result<()> {
     let mut estado_descarga = String::new();
     let mut ruta_cookies: Option<String> = None;
     let mut portada_estado: Option<StatefulProtocol> = None;
+    let mut portada_aspecto: f32 = 1.0;
     let mut rpc = rpc::Rpc::new();
     rpc.set_token(configuracion.discord_token.clone());
     rpc.connect();
@@ -703,12 +715,23 @@ fn main() -> io::Result<()> {
                                 *colores.entry(color).or_insert(0usize) += 1;
                             }
 
-                            if let Some((&(r, g, b), _)) = colores.iter().max_by_key(|(_, cantidad)| *cantidad) {
+                            let elegido = colores.iter()
+                                .map(|(&(r, g, b), &n)| {
+                                    let max = r.max(g).max(b) as f32;
+                                    let min = r.min(g).min(b) as f32;
+                                    let sat = if max > 0.0 { (max - min) / max } else { 0.0 };
+                                    let peso = n as f32 * (0.2 + sat);
+                                    ((r, g, b), peso)
+                                })
+                                .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+                                .map(|(c, _)| c);
+                            if let Some((r, g, b)) = elegido {
                                 color_inicio = color_portada;
                                 color_objetivo = Color::Rgb(r, g, b);
                                 inicio_transicion=Instant::now();
                             }
 
+                            portada_aspecto = imagen.width() as f32 / imagen.height().max(1) as f32;
                             portada_estado = Some(picker.new_resize_protocol(imagen));
                         }
                     }
@@ -730,6 +753,7 @@ fn main() -> io::Result<()> {
                     aleatorio,
                     automatico,
                     portada_estado: &mut portada_estado,
+                    portada_aspecto,
                     espectro_actual: &espectro_actual,
                     alturas_suaves: &mut alturas_suaves,
                     busqueda_activa,
@@ -1949,13 +1973,23 @@ fn main() -> io::Result<()> {
                                                 *colores.entry(color).or_insert(0usize) += 1;
                                             }
 
-                                            if let Some((&(r, g, b), _)) =
-                                                colores.iter().max_by_key(|(_, cantidad)| *cantidad)
-                                            {   color_inicio = color_portada;
+                                            let elegido = colores.iter()
+                                                .map(|(&(r, g, b), &n)| {
+                                                    let max = r.max(g).max(b) as f32;
+                                                    let min = r.min(g).min(b) as f32;
+                                                    let sat = if max > 0.0 { (max - min) / max } else { 0.0 };
+                                                    let peso = n as f32 * (0.2 + sat);
+                                                    ((r, g, b), peso)
+                                                })
+                                                .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+                                                .map(|(c, _)| c);
+                                            if let Some((r, g, b)) = elegido {
+                                                color_inicio = color_portada;
                                                 color_objetivo = Color::Rgb(r, g, b);
                                                 inicio_transicion=Instant::now();
                                             }
 
+                                            portada_aspecto = imagen.width() as f32 / imagen.height().max(1) as f32;
                                             portada_estado = Some(
                                                 picker.new_resize_protocol(imagen)
                                             );
