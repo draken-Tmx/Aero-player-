@@ -3,6 +3,7 @@ import sys
 import os
 import yt_dlp
 from innertube import descargar as descargar_innertube
+from innertube import buscar as buscar_innertube
 
 
 def emitir(tipo, **datos):
@@ -76,12 +77,23 @@ def descargar(url, destino, ruta_cookies):
     emitir("Completed", titulo=info.get("title", "Unknown Song"))
 
 
+def buscar(consulta):
+    try:
+        resultados = buscar_innertube(consulta)
+        emitir("resultados", items=resultados)
+    except Exception as error:
+        emitir("error", mensaje=str(error))
+
+
 def main():
     emitir("Done")
 
     for linea in sys.stdin:
         try:
             solicitud = json.loads(linea)
+            if solicitud.get("accion") == "buscar":
+                buscar(solicitud["consulta"])
+                continue
             url = solicitud["url"]
             destino = solicitud["destino"]
             ruta_cookies = solicitud.get("cookies")

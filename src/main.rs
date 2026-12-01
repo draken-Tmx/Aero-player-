@@ -69,11 +69,20 @@ struct Gota {
     velocidad: f32,
     longitud: u16,
 }
+#[derive(Clone)]
+struct ResultadoYoutube {
+    id: String,
+    titulo: String,
+    autor: String,
+    duracion: String,
+}
+
 #[derive(Clone,Copy)]
 enum Modo {
     Full,
     Compact,
     Download,
+    Search,
 }
 
 //REPRODUCCION
@@ -363,6 +372,10 @@ fn main() -> io::Result<()> {
     let mut busqueda_activa = false;
     let mut consulta = String::new();
     let mut seleccion_busqueda: usize = 0;
+    let mut consulta_youtube = String::new();
+    let mut resultados_youtube: Vec<ResultadoYoutube> = Vec::new();
+    let mut seleccion_youtube: usize = 0;
+    let mut buscando_youtube = false;
     let mut aleatorio = false;
     let mut automatico = false;
     let mut url_descarga = String::new();
@@ -445,9 +458,25 @@ fn main() -> io::Result<()> {
             tiempo_actual=actual;
             duracion_total=total;
         }
-        if let Ok(mensaje) = rx_descarga.try_recv() {
+        while let Ok(mensaje) = rx_descarga.try_recv() {
             if let Ok(datos) = serde_json::from_str::<Value>(&mensaje) {
                 match datos["tipo"].as_str().unwrap_or("") {
+                    "resultados" => {
+                        resultados_youtube.clear();
+                        if let Some(items) = datos["items"].as_array() {
+                            for item in items {
+                                resultados_youtube.push(ResultadoYoutube {
+                                    id: item["id"].as_str().unwrap_or("").to_string(),
+                                    titulo: item["titulo"].as_str().unwrap_or("").to_string(),
+                                    autor: item["autor"].as_str().unwrap_or("").to_string(),
+                                    duracion: item["duracion"].as_str().unwrap_or("").to_string(),
+                                });
+                            }
+                        }
+                        seleccion_youtube = 0;
+                        buscando_youtube = false;
+                    }
+
                     "progreso" => {
                         progreso_descarga =
                             datos["porcentaje"].as_f64().unwrap_or(0.0);
@@ -501,6 +530,7 @@ fn main() -> io::Result<()> {
                     }
                     "error" => {
                         descargando = false;
+                        buscando_youtube = false;
                         estado_descarga = datos["mensaje"]
                             .as_str()
                             .unwrap_or("Error de descarga")
@@ -600,6 +630,96 @@ fn main() -> io::Result<()> {
                 }
             }
             let area=f.area();
+
+            if let Modo::Search = modo {
+                let marco = Block::default()
+                    .title(" YouTube Search ")
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(color_portada))
+                    .style(Style::default().bg(Color::Black));
+
+                let dentro = marco.inner(area);
+                f.render_widget(marco, area);
+
+                let secciones = Layout::default()
+                    .direction(Direction::Vertical)
+                    .constraints([
+                        Constraint::Length(3),
+                        Constraint::Min(1),
+                        Constraint::Length(1),
+                    ])
+                    .split(dentro);
+
+                let texto_busqueda = if consulta_youtube.is_empty() {
+                    "Busca una cancion de internet...".to_string()
+                } else {
+                    format!("> {}", consulta_youtube)
+                };
+
+                let entrada = Paragraph::new(texto_busqueda)
+                    .style(Style::default().fg(if consulta_youtube.is_empty() {
+                        Color::DarkGray
+                    } else {
+                        Color::White
+                    }))
+                    .block(
+                        Block::default()
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(color_portada)),
+                    );
+
+                f.render_widget(entrada, secciones[0]);
+
+                let items: Vec<ListItem> = resultados_youtube
+                    .iter()
+                    .enumerate()
+                    .map(|(i, resultado)| {
+                        let titulo: String = resultado.titulo.chars().take(58).collect();
+                        let autor: String = resultado.autor.chars().take(24).collect();
+                        let texto = format!(
+                            "{:<60} {:<26} {}",
+                            titulo,
+                            autor,
+                            resultado.duracion
+                        );
+
+                        if i == seleccion_youtube {
+                            ListItem::new(texto).style(
+                                Style::default()
+                                    .fg(Color::White)
+                                    .bg(Color::Rgb(45, 65, 110))
+                                    .add_modifier(Modifier::BOLD),
+                            )
+                        } else {
+                            ListItem::new(texto)
+                                .style(Style::default().fg(Color::White))
+                        }
+                    })
+                    .collect();
+
+                let lista = List::new(items).block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(color_portada)),
+                );
+
+                f.render_widget(lista, secciones[1]);
+
+                let ayuda = if buscando_youtube {
+                    "Searching..."
+                } else if resultados_youtube.is_empty() {
+                    "[Enter] search  [Esc] exit"
+                } else {
+                    "[Enter] download  [Esc] exit"
+                };
+
+                let estado = Paragraph::new(ayuda)
+                    .alignment(Alignment::Center)
+                    .style(Style::default().fg(Color::Gray));
+
+                f.render_widget(estado, secciones[2]);
+                return;
+            }
 
             if let Modo::Compact = modo {
                 let ventana = Block::default()
@@ -1322,7 +1442,7 @@ fn main() -> io::Result<()> {
             // BARRA INFERIOR
 
             let estado = Paragraph::new(
-                "[Q] to quit | [Enter] to select | [Space] to pause | [m] Switch mode"
+                "[Q] to quit | [Enter] to select | [Space] to pause | [m] Switch mode | [s] YouTube"
             )
             .style(
                 Style::default().fg(Color::Gray)
@@ -1338,6 +1458,81 @@ fn main() -> io::Result<()> {
         if event::poll(Duration::from_millis(30))? {
             match event::read()? {
                 Event::Key(key) => {
+                    if matches!(modo, Modo::Search) {
+                        match key.code {
+                            KeyCode::Char(c) => {
+                                consulta_youtube.push(c);
+                                resultados_youtube.clear();
+                                seleccion_youtube = 0;
+                                buscando_youtube = false;
+                            }
+
+                            KeyCode::Backspace => {
+                                consulta_youtube.pop();
+                                resultados_youtube.clear();
+                                seleccion_youtube = 0;
+                                buscando_youtube = false;
+                            }
+
+                            KeyCode::Enter => {
+                                if resultados_youtube.is_empty() {
+                                    if !consulta_youtube.trim().is_empty() && !buscando_youtube {
+                                        buscando_youtube = true;
+                                        let solicitud = serde_json::json!({
+                                            "accion": "buscar",
+                                            "consulta": &consulta_youtube
+                                        });
+
+                                        if writeln!(entrada_downloader, "{}", solicitud)
+                                            .and_then(|_| entrada_downloader.flush())
+                                            .is_err()
+                                        {
+                                            buscando_youtube = false;
+                                        }
+                                    }
+                                } else if let Some(resultado) = resultados_youtube.get(seleccion_youtube) {
+                                    let url = format!("https://youtu.be/{}", resultado.id);
+                                    let solicitud = serde_json::json!({
+                                        "url": &url,
+                                        "destino": &ruta_musica,
+                                        "cookies": &ruta_cookies
+                                    });
+
+                                    if writeln!(entrada_downloader, "{}", solicitud)
+                                        .and_then(|_| entrada_downloader.flush())
+                                        .is_ok()
+                                    {
+                                        url_descarga = url;
+                                        descargando = true;
+                                        progreso_descarga = 0.0;
+                                        estado_descarga = "Starting download...".to_string();
+                                        modo = Modo::Download;
+                                    }
+                                }
+                            }
+
+                            KeyCode::Up => {
+                                if seleccion_youtube > 0 {
+                                    seleccion_youtube -= 1;
+                                }
+                            }
+
+                            KeyCode::Down => {
+                                if seleccion_youtube + 1 < resultados_youtube.len() {
+                                    seleccion_youtube += 1;
+                                }
+                            }
+
+                            KeyCode::Esc => {
+                                modo = Modo::Full;
+                            }
+
+                            _ => {}
+                        }
+
+                        continue;
+                    }
+
                     if busqueda_activa && !matches!(modo, Modo::Download) {
                         if key.code == KeyCode::Enter {
                             let resultados = buscar_canciones(&biblioteca, &consulta);
@@ -1384,6 +1579,13 @@ fn main() -> io::Result<()> {
                         }
                     }
                     match key.code {
+                        KeyCode::Char('s') if !matches!(modo, Modo::Download) => {
+                            modo = Modo::Search;
+                            consulta_youtube.clear();
+                            resultados_youtube.clear();
+                            seleccion_youtube = 0;
+                            buscando_youtube = false;
+                        }
                         KeyCode::Char('/') if !matches!(modo, Modo::Download) => {
                             busqueda_activa = true;
                             consulta.clear();
@@ -1469,6 +1671,7 @@ fn main() -> io::Result<()> {
                                 }
 
                                 Modo::Download => Modo::Full,
+                                Modo::Search => Modo::Full,
                             };
                         }
                         KeyCode::Char('i') => {
