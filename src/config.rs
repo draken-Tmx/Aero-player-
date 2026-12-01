@@ -7,6 +7,8 @@ use std::path::PathBuf;
 #[derive(Serialize, Deserialize)]
 pub struct Config {
     pub music_dir: String,
+    #[serde(default)]
+    pub discord_token: Option<String>,
 }
 
 pub fn cargar_config() -> io::Result<Config> {
@@ -47,6 +49,7 @@ pub fn cargar_config() -> io::Result<Config> {
         if PathBuf::from(ruta).is_dir() {
             let config = Config {
                 music_dir: ruta.to_string(),
+                discord_token: None,
             };
 
             let contenido = serde_json::to_string_pretty(&config)

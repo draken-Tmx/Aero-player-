@@ -2,6 +2,9 @@
 // IMPORTS
 use serde_json::Value;
 mod config;
+mod rpc;
+mod ui_draken;
+mod ui_desktop;
 use std::sync::mpsc;
 use std::time::{Duration,Instant};
 use spectrum_analyzer::{
@@ -63,26 +66,71 @@ use symphonia::default::get_probe;
 
 use psimple::Simple;
 use pulse::sample::{Format, Spec};
-struct Gota {
+pub struct Gota {
     x: u16,
     y: f32,
     velocidad: f32,
     longitud: u16,
 }
 #[derive(Clone)]
-struct ResultadoYoutube {
-    id: String,
-    titulo: String,
-    autor: String,
-    duracion: String,
+pub struct ResultadoYoutube {
+    pub id: String,
+    pub titulo: String,
+    pub autor: String,
+    pub duracion: String,
 }
 
 #[derive(Clone,Copy)]
-enum Modo {
+pub enum Modo {
     Full,
     Compact,
     Download,
     Search,
+}
+
+fn es_desktop() -> bool {
+    if std::env::var_os("TERMUX_VERSION").is_some() {
+        return false;
+    }
+    if let Ok((w, _)) = crossterm::terminal::size() {
+        if w < 100 {
+            return false;
+        }
+    }
+    true
+}
+
+pub struct AppState<'a> {
+    pub biblioteca: &'a [String],
+    pub seleccion: &'a mut usize,
+    pub inicio_lista: &'a mut usize,
+    pub alto_biblioteca: &'a mut usize,
+    pub color_portada: Color,
+    pub nombre_actual: &'a str,
+    pub tiempo_actual: f64,
+    pub duracion_total: f64,
+    pub aleatorio: bool,
+    pub automatico: bool,
+    pub portada_estado: &'a mut Option<StatefulProtocol>,
+    pub espectro_actual: &'a [(f32, f32)],
+    pub alturas_suaves: &'a mut Vec<f32>,
+    pub busqueda_activa: bool,
+    pub consulta: &'a str,
+    pub seleccion_busqueda: usize,
+    pub gotas: &'a mut Vec<Gota>,
+    pub ultimo_frame: &'a mut Instant,
+    pub modo: Modo,
+    pub logo_estado: &'a mut Option<StatefulProtocol>,
+    pub url_descarga: &'a str,
+    pub estado_descarga: &'a str,
+    pub progreso_descarga: f64,
+    pub nombre_anterior_titulo: &'a mut String,
+    pub desplazamiento_titulo: &'a mut usize,
+    pub ultimo_movimiento_titulo: &'a mut Instant,
+    pub buscando_youtube: bool,
+    pub consulta_youtube: &'a str,
+    pub resultados_youtube: &'a [ResultadoYoutube],
+    pub seleccion_youtube: usize,
 }
 
 //REPRODUCCION
@@ -275,7 +323,7 @@ fn reproducir(
     activo.store(false, Ordering::Relaxed);
 }
 
-fn buscar_canciones(biblioteca: &[String], consulta: &str) -> Vec<usize> {
+pub fn buscar_canciones(biblioteca: &[String], consulta: &str) -> Vec<usize> {
     let consulta = consulta.to_lowercase();
 
     biblioteca
@@ -314,6 +362,32 @@ fn interpolar_color(
         mezclar(g1, g2),
         mezclar(b1, b2),
     )
+}
+
+fn parse_song(nombre: &str) -> (String, String) {
+    let base = nombre.rsplit_once('.').map(|(b, _)| b).unwrap_or(nombre);
+    let base = match base.rsplit_once('.') {
+        Some((b, id)) if id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => b,
+        _ => base,
+    };
+    match base.split_once(" - ") {
+        Some((a, t)) => (a.to_string(), t.to_string()),
+        None => ("Unknown Artist".to_string(), base.to_string()),
+    }
+}
+
+fn rpc_update(rpc: &mut rpc::Rpc, nombre: &str, tiempo: f64, duracion: f64, pausado: bool) {
+    let (artista, titulo) = parse_song(nombre);
+    let cover = rpc::cover_url_for(nombre);
+    rpc.set_song(
+        &titulo,
+        &artista,
+        "Unknown Album",
+        cover.as_deref(),
+        (tiempo * 1000.0) as u64,
+        (duracion * 1000.0) as u64,
+        !pausado,
+    );
 }
 
 fn main() -> io::Result<()> {
@@ -384,6 +458,9 @@ fn main() -> io::Result<()> {
     let mut estado_descarga = String::new();
     let mut ruta_cookies: Option<String> = None;
     let mut portada_estado: Option<StatefulProtocol> = None;
+    let mut rpc = rpc::Rpc::new();
+    rpc.set_token(configuracion.discord_token.clone());
+    rpc.connect();
     let mut color_portada:Color;
     let mut color_inicio = Color::White;
     let mut color_objetivo = Color::White;
@@ -457,6 +534,16 @@ fn main() -> io::Result<()> {
         while let Ok((actual,total))=rx_progreso.try_recv(){
             tiempo_actual=actual;
             duracion_total=total;
+        }
+        if tiempo_actual > 0.0 && duracion_total > 0.0 {
+            static mut LAST_RPC: f64 = 0.0;
+            unsafe {
+                if (tiempo_actual - LAST_RPC).abs() > 5.0 {
+                    LAST_RPC = tiempo_actual;
+                    let pausado = audio_pausado.as_ref().map(|p| p.load(Ordering::Relaxed)).unwrap_or(false);
+                    rpc_update(&mut rpc, &nombre_actual, tiempo_actual, duracion_total, pausado);
+                }
+            }
         }
         while let Ok(mensaje) = rx_descarga.try_recv() {
             if let Ok(datos) = serde_json::from_str::<Value>(&mensaje) {
@@ -551,6 +638,8 @@ fn main() -> io::Result<()> {
             let ruta = format!("{}/{}", ruta_musica, biblioteca[seleccion]);
             nombre_actual = biblioteca[seleccion].clone();
 
+            rpc_update(&mut rpc, &nombre_actual, 0.0, 0.0, false);
+
             tiempo_actual = 0.0;
             duracion_total = 0.0;
 
@@ -611,6 +700,43 @@ fn main() -> io::Result<()> {
         }
         
         terminal.draw(|f| {
+            if es_desktop() {
+                let mut state = AppState {
+                    biblioteca: &biblioteca,
+                    seleccion: &mut seleccion,
+                    inicio_lista: &mut inicio_lista,
+                    alto_biblioteca: &mut alto_biblioteca,
+                    color_portada,
+                    nombre_actual: &nombre_actual,
+                    tiempo_actual,
+                    duracion_total,
+                    aleatorio,
+                    automatico,
+                    portada_estado: &mut portada_estado,
+                    espectro_actual: &espectro_actual,
+                    alturas_suaves: &mut alturas_suaves,
+                    busqueda_activa,
+                    consulta: &consulta,
+                    seleccion_busqueda,
+                    gotas: &mut gotas,
+                    ultimo_frame: &mut ultimo_frame,
+                    modo,
+                    logo_estado: &mut logo_estado,
+                    url_descarga: &url_descarga,
+                    estado_descarga: &estado_descarga,
+                    progreso_descarga,
+                    nombre_anterior_titulo: &mut nombre_anterior_titulo,
+                    desplazamiento_titulo: &mut desplazamiento_titulo,
+                    ultimo_movimiento_titulo: &mut ultimo_movimiento_titulo,
+                    buscando_youtube,
+                    consulta_youtube: &consulta_youtube,
+                    resultados_youtube: &resultados_youtube,
+                    seleccion_youtube,
+                };
+                ui_desktop::render(f, &mut state);
+                return;
+            }
+
             let mut texto_biblioteca = String::new();
 
             for (i, cancion) in biblioteca
@@ -1698,6 +1824,7 @@ fn main() -> io::Result<()> {
                             if let Some(pausado) = &audio_pausado {
                                 let estado = pausado.load(Ordering::Relaxed);
                                 pausado.store(!estado, Ordering::Relaxed);
+                                rpc_update(&mut rpc, &nombre_actual, tiempo_actual, duracion_total, !estado);
                             }
                         }
 
@@ -1752,6 +1879,8 @@ fn main() -> io::Result<()> {
                             );
 
                             nombre_actual = biblioteca[seleccion].clone();
+
+                            rpc_update(&mut rpc, &nombre_actual, tiempo_actual, duracion_total, false);
 
                             if let Some(activo) = audio_activo.take() {
                                 activo.store(false, Ordering::Relaxed);
