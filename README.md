@@ -1,8 +1,8 @@
-### Aero Player
+# Aero Player
 
- Reproductor de música para terminal desarrollado en Rust. Cuenta con una interfaz interactiva (TUI), reproducción de audio, visualización de espectro, carátulas de álbumes y descarga de música.
+Reproductor de música para terminal desarrollado en Rust. Cuenta con una interfaz interactiva (TUI), reproducción de audio, visualización de espectro, carátulas de álbumes y descarga de música.
 
-Características
+## Características
 
 - Interfaz interactiva para terminal.
 - Reproducción de archivos de audio.
