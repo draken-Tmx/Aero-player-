@@ -34,7 +34,7 @@ case "$ARCH" in
     armv7l) ARCH="armv7" ;;
     *)
         echo "Unssoported architecture: $ARCH"
-        exit 1 
+        exit 1
         ;;
 esac
 
@@ -67,6 +67,12 @@ esac
 # Comprobar instalador de dependencias
 if [ ! -f "$PROJECT_DIR/requirements.sh" ]; then
     echo "Error not found: requirements.sh."
+    exit 1
+fi
+
+# Comprobar módulos Python
+if [ ! -f "$PROJECT_DIR/downloader.py" ] || [ ! -f "$PROJECT_DIR/innertube.py" ]; then
+    echo "Error: Python modules not found."
     exit 1
 fi
 
@@ -151,7 +157,7 @@ echo "Restart your terminal and Run:"
 echo "aero-player"
 echo "------------------------------"
 
-# Instalar build
+# Instalar módulos Python
 echo ""
 echo "Configuring Aero Update..."
 
@@ -159,6 +165,7 @@ UPDATE_DIR="$HOME/.local/share/aero-player"
 
 mkdir -p "$UPDATE_DIR"
 cp "$PROJECT_DIR/downloader.py" "$UPDATE_DIR/downloader.py"
+cp "$PROJECT_DIR/innertube.py" "$UPDATE_DIR/innertube.py"
 printf '%s\n' "$PROJECT_DIR" > "$UPDATE_DIR/source-path"
 
 cat > "$INSTALL_DIR/aero-update" <<'EOF'
@@ -198,12 +205,15 @@ mkdir -p "$HOME/.local/share/aero-player"
 cp "$PROJECT_DIR/target/release/aero-player" \
    "$HOME/.local/bin/aero-player"
 
-
 cp "$PROJECT_DIR/downloader.py" \
    "$HOME/.local/share/aero-player/downloader.py"
 
+cp "$PROJECT_DIR/innertube.py" \
+   "$HOME/.local/share/aero-player/innertube.py"
+
 echo "Aero Player updated successfully."
 EOF
+
 echo "Update command: aero-update"
 chmod +x "$INSTALL_DIR/aero-update"
 

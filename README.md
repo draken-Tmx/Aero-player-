@@ -224,3 +224,9 @@ target/release/aero-player
 Aero Player se encuentra en desarrollo. Se irán incorporando nuevas funciones y mejoras con el tiempo.
 
 draken-Tmx
+
+### Créditos
+
+- DiegoLeo-commits — Por su contribución e implementación del módulo InnerTube, que amplió las opciones de descarga de Aero Player.
+  
+GitHub:[github](https://github.com/DiegoLeo-commits)

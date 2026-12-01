@@ -395,7 +395,7 @@ fn main() -> io::Result<()> {
                         estado_descarga = "Downloading..".to_string();
                     }
 
-                    "completo" => {
+                    "Completed" => {
                         descargando = false;
                         url_descarga.clear();
                         progreso_descarga = 100.0;

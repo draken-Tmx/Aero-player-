@@ -2,6 +2,7 @@ import json
 import sys
 import os
 import yt_dlp
+from innertube import descargar as descargar_innertube
 
 
 def emitir(tipo, **datos):
@@ -14,8 +15,21 @@ def get_cookies(ruta):
     return None
 
 
-def descargar(url, destino,ruta_cookies):
+def descargar(url, destino, ruta_cookies):
     os.makedirs(destino, exist_ok=True)
+
+    try:
+        def progreso_inner(porcentaje):
+            emitir("progreso", porcentaje=porcentaje)
+        salida = descargar_innertube(url, destino, progreso=progreso_inner)
+        titulo = os.path.basename(str(salida)).rsplit(".", 2)[0]
+
+        emitir("progreso", porcentaje=100)
+        emitir("Completed", titulo=titulo or "Unknown Song")
+        return
+
+    except Exception:
+        pass
 
     def progreso(datos):
         if datos["status"] == "downloading":
@@ -70,9 +84,9 @@ def main():
             solicitud = json.loads(linea)
             url = solicitud["url"]
             destino = solicitud["destino"]
-            ruta_cookies=solicitud.get("cookies")
+            ruta_cookies = solicitud.get("cookies")
 
-            descargar(url, destino,ruta_cookies)
+            descargar(url, destino, ruta_cookies)
 
         except Exception as error:
             emitir("error", mensaje=str(error))
