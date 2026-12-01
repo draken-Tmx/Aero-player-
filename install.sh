@@ -158,6 +158,7 @@ echo "Configuring Aero Update..."
 UPDATE_DIR="$HOME/.local/share/aero-player"
 
 mkdir -p "$UPDATE_DIR"
+cp "$PROJECT_DIR/downloader.py" "$UPDATE_DIR/downloader.py"
 printf '%s\n' "$PROJECT_DIR" > "$UPDATE_DIR/source-path"
 
 cat > "$INSTALL_DIR/aero-update" <<'EOF'
@@ -185,17 +186,23 @@ fi
 echo "Checking dependencies..."
 sh "$PROJECT_DIR/requirements.sh"
 
-echo "Compilling new versión..."
+echo "Compilling new version..."
 cargo build --release \
     --manifest-path "$PROJECT_DIR/Cargo.toml" \
     --bin aero-player
 
 echo "Installing update.."
 
+mkdir -p "$HOME/.local/share/aero-player"
+
 cp "$PROJECT_DIR/target/release/aero-player" \
    "$HOME/.local/bin/aero-player"
 
-echo "Aero Player update successfully."
+
+cp "$PROJECT_DIR/downloader.py" \
+   "$HOME/.local/share/aero-player/downloader.py"
+
+echo "Aero Player updated successfully."
 EOF
 echo "Update command: aero-update"
 chmod +x "$INSTALL_DIR/aero-update"
