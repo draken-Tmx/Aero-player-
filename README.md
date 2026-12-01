@@ -46,11 +46,6 @@ Sistemas contemplados por el script:
 
 ### Modos
 
-<p align="center">
-  <img src="assets/screenshots/full.jpg" width="85%">
-  <img src="assets/screenshots/compact.jpg" width="85%">
-  <img src="assets/screenshots/download.jpg" width="85%">
-</p>
 
 <p align="center">
   <img src="assets/screenshots/full.jpg" width="85%">
