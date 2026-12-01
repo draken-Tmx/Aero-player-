@@ -266,7 +266,46 @@ fn reproducir(
     activo.store(false, Ordering::Relaxed);
 }
 
+fn buscar_canciones(biblioteca: &[String], consulta: &str) -> Vec<usize> {
+    let consulta = consulta.to_lowercase();
 
+    biblioteca
+        .iter()
+        .enumerate()
+        .filter(|(_, cancion)| {
+            cancion.to_lowercase().contains(&consulta)
+        })
+        .map(|(indice, _)| indice)
+        .collect()
+}
+fn interpolar_color(
+    inicio: Color,
+    destino: Color,
+    progreso: f64,
+) -> Color {
+    let (r1, g1, b1) = match inicio {
+        Color::Rgb(r, g, b) => (r, g, b),
+        Color::White => (255, 255, 255),
+        _ => (255, 255, 255),
+    };
+
+    let (r2, g2, b2) = match destino {
+        Color::Rgb(r, g, b) => (r, g, b),
+        Color::White => (255, 255, 255),
+        _ => (255, 255, 255),
+    };
+
+    let mezclar = |a: u8, b: u8| {
+        (a as f64 + (b as f64 - a as f64) * progreso)
+            .round() as u8
+    };
+
+    Color::Rgb(
+        mezclar(r1, r2),
+        mezclar(g1, g2),
+        mezclar(b1, b2),
+    )
+}
 
 fn main() -> io::Result<()> {
     let configuracion = config::cargar_config()?;
@@ -321,6 +360,9 @@ fn main() -> io::Result<()> {
     let mut modo = Modo::Full;
     let mut seleccion: usize = 0;
     let mut inicio_lista: usize = 0;
+    let mut busqueda_activa = false;
+    let mut consulta = String::new();
+    let mut seleccion_busqueda: usize = 0;
     let mut aleatorio = false;
     let mut automatico = false;
     let mut url_descarga = String::new();
@@ -329,7 +371,11 @@ fn main() -> io::Result<()> {
     let mut estado_descarga = String::new();
     let mut ruta_cookies: Option<String> = None;
     let mut portada_estado: Option<StatefulProtocol> = None;
-    let mut color_portada = Color::White;
+    let mut color_portada:Color;
+    let mut color_inicio = Color::White;
+    let mut color_objetivo = Color::White;
+    let mut inicio_transicion = Instant::now();
+    let duracion_transicion = Duration::from_millis(350);
     let mut logo_estado = image::load_from_memory(include_bytes!("../assets/logo.jpg"))
         .ok()
         .map(|imagen| picker.new_resize_protocol(imagen));
@@ -378,6 +424,19 @@ fn main() -> io::Result<()> {
     let mut ultimo_frame = Instant::now();
 
     while run {
+        let progreso = (inicio_transicion.elapsed().as_secs_f64()
+            / duracion_transicion.as_secs_f64())
+            .clamp(0.0, 1.0);
+
+        color_portada = interpolar_color(
+            color_inicio,
+            color_objetivo,
+            progreso,
+        );
+
+        if progreso >= 1.0 {
+            color_portada = color_objetivo;
+        }
         while let Ok(espectro) = rx.try_recv() {
 
             espectro_actual = espectro;
@@ -509,7 +568,9 @@ fn main() -> io::Result<()> {
                             }
 
                             if let Some((&(r, g, b), _)) = colores.iter().max_by_key(|(_, cantidad)| *cantidad) {
-                                color_portada = Color::Rgb(r, g, b);
+                                color_inicio = color_portada;
+                                color_objetivo = Color::Rgb(r, g, b);
+                                inicio_transicion=Instant::now();
                             }
 
                             portada_estado = Some(picker.new_resize_protocol(imagen));
@@ -560,6 +621,10 @@ fn main() -> io::Result<()> {
                         Constraint::Min(5),
                     ])
                     .split(dentro);
+                    alto_biblioteca = secciones[4]
+                        .height
+                        .saturating_sub(if busqueda_activa { 5 } else { 2 }).max(1) as usize;
+
 
                 // PORTADA
                 let bloque_portada = Block::default()
@@ -630,39 +695,94 @@ fn main() -> io::Result<()> {
                 }
 
                 // PLAYLIST
-                let items_compactos: Vec<ListItem> = biblioteca
-                    .iter()
-                    .enumerate()
-                    .skip(inicio_lista)
-                    .map(|(i, cancion)| {
-                        let estilo = if i == seleccion {
+                let area_playlist = secciones[4];
+
+                if busqueda_activa {
+                    let partes = Layout::default()
+                        .direction(Direction::Vertical)
+                        .constraints([
+                            Constraint::Length(3),
+                            Constraint::Min(1),
+                        ])
+                        .split(area_playlist);
+
+                    let barra_busqueda = Paragraph::new(format!("/{}", consulta))
+                        .style(
                             Style::default()
-                                .fg(Color::Black)
-                                .bg(color_portada)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default().fg(Color::White)
-                        };
+                                .fg(Color::White)
+                                .bg(Color::Black)
+                        )
+                        .block(
+                            Block::default()
+                                .title(" SEARCH ")
+                                .borders(Borders::ALL)
+                                .border_style(Style::default().fg(color_portada))
+                        );
 
-                        ListItem::new(format!(" {}", cancion))
-                            .style(estilo)
-                    })
-                    .collect();
+                    f.render_widget(barra_busqueda, partes[0]);
 
-                let playlist = List::new(items_compactos)
-                    .block(
-                        Block::default()
-                            .title(" PLAYLIST ")
-                            .borders(Borders::ALL)
-                            .border_style(
-                                Style::default().fg(color_portada)
-                            )
-                    );
-                f.render_widget(playlist, secciones[4]);
+                    let resultados = buscar_canciones(&biblioteca, &consulta);
 
+                    let items: Vec<ListItem> = resultados
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &indice)| {
+                            let estilo = if i == seleccion_busqueda {
+                                Style::default()
+                                    .fg(Color::Black)
+                                    .bg(color_portada)
+                                    .add_modifier(Modifier::BOLD)
+                            } else {
+                                Style::default().fg(Color::White)
+                            };
+
+                            ListItem::new(format!(" {}", biblioteca[indice]))
+                                .style(estilo)
+                        })
+                        .collect();
+
+                    let lista = List::new(items)
+                        .block(
+                            Block::default()
+                                .borders(Borders::ALL)
+                                .border_style(Style::default().fg(color_portada))
+                        );
+
+                    f.render_widget(lista, partes[1]);
+                } else {
+                    let items_compactos: Vec<ListItem> = biblioteca
+                        .iter()
+                        .enumerate()
+                        .skip(inicio_lista)
+                        .map(|(i, cancion)| {
+                            let estilo = if i == seleccion {
+                                Style::default()
+                                    .fg(Color::Black)
+                                    .bg(color_portada)
+                                    .add_modifier(Modifier::BOLD)
+                            } else {
+                                Style::default().fg(Color::White)
+                            };
+
+                            ListItem::new(format!(" {}", cancion))
+                                .style(estilo)
+                        })
+                        .collect();
+
+                    let playlist = List::new(items_compactos)
+                        .block(
+                            Block::default()
+                                .title(" PLAYLIST ")
+                                .borders(Borders::ALL)
+                                .border_style(Style::default().fg(color_portada))
+                        );
+
+                    f.render_widget(playlist, area_playlist);
+                }
                 // CONTROLES
                 let controles = Paragraph::new(
-                    "[j] Previous  [SPACE] Play/Pause  [l] Next [i] Up  [k] Down  [m] Switch mode"
+                    "[j] Previous  [SPACE] Play/Pause  [l] Next [i] Up  [k] Down  [m] Switch mode
+                    [/] Search [Esc] Exit search"
                 )
                 .alignment(Alignment::Center)
                 .block(
@@ -791,7 +911,7 @@ fn main() -> io::Result<()> {
                     Constraint::Length(1),
                 ])
                 .split(dentro);
-            alto_biblioteca = secciones[2].height.saturating_sub(2) as usize;
+            alto_biblioteca = secciones[2].height.saturating_sub(if busqueda_activa {5} else {2}).max(1) as usize;
 
             // MENU SUPERIOR
 
@@ -819,51 +939,104 @@ fn main() -> io::Result<()> {
                 .split(secciones[1]);
 
             // BIBLIOTECA
+            let area_biblioteca = secciones[2];
 
-            let bloque_biblioteca = Block::default()
-                .title("Music Library ")
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(color_portada))
-                .style(
-                    Style::default()
-                        .fg(Color::White)
-                        .bg(Color::Black)
-                        
-                );
+            if busqueda_activa {
+                let partes = Layout::default()
+                    .direction(Direction::Vertical)
+                    .constraints([
+                        Constraint::Length(3),
+                        Constraint::Min(1),
+                    ])
+                    .split(area_biblioteca);
 
-            let items: Vec<ListItem> = biblioteca
-                .iter()
-                .enumerate()
-                .skip(inicio_lista)
-                .map(|(i, cancion)| {
-                    if i == seleccion {
-                        ListItem::new(format!("› {}", cancion))
-                            .style(
-                                Style::default()
-                                    .fg(Color::Black)
-                                    .bg(color_portada)
-                                    .add_modifier(Modifier::BOLD)
-                            )
-                    } else {
-                        ListItem::new(format!("  {}", cancion))
-                            .style(
-                                Style::default()
-                                    .fg(Color::White)
-                                    .bg(Color::Black)
-                            )
-                    }
-                })
-                .collect();
+                let barra_busqueda = Paragraph::new(format!("/{}", consulta))
+                    .style(
+                        Style::default()
+                            .fg(Color::White)
+                            .bg(Color::Black)
+                    )
+                    .block(
+                        Block::default()
+                            .title(" SEARCH ")
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(color_portada))
+                    );
 
-            let contenido_biblioteca = List::new(items)
-                .block(bloque_biblioteca)
-                .style(
-                    Style::default()
-                        .bg(Color::Black)
-                );
+                f.render_widget(barra_busqueda, partes[0]);
 
-            f.render_widget(contenido_biblioteca, secciones[2]);
+                let resultados = buscar_canciones(&biblioteca, &consulta);
 
+                let items: Vec<ListItem> = resultados
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &indice)| {
+                        let estilo = if i == seleccion_busqueda {
+                            Style::default()
+                                .fg(Color::Black)
+                                .bg(color_portada)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default()
+                                .fg(Color::White)
+                                .bg(Color::Black)
+                        };
+
+                        ListItem::new(format!("› {}", biblioteca[indice]))
+                            .style(estilo)
+                    })
+                    .collect();
+
+                let lista = List::new(items)
+                    .block(
+                        Block::default()
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(color_portada))
+                    )
+                    .style(Style::default().bg(Color::Black));
+
+                f.render_widget(lista, partes[1]);
+            } else {
+                let bloque_biblioteca = Block::default()
+                    .title("Music Library ")
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(color_portada))
+                    .style(
+                        Style::default()
+                            .fg(Color::White)
+                            .bg(Color::Black)
+                    );
+
+                let items: Vec<ListItem> = biblioteca
+                    .iter()
+                    .enumerate()
+                    .skip(inicio_lista)
+                    .map(|(i, cancion)| {
+                        if i == seleccion {
+                            ListItem::new(format!("› {}", cancion))
+                                .style(
+                                    Style::default()
+                                        .fg(Color::Black)
+                                        .bg(color_portada)
+                                        .add_modifier(Modifier::BOLD)
+                                )
+                        } else {
+                            ListItem::new(format!("  {}", cancion))
+                                .style(
+                                    Style::default()
+                                        .fg(Color::White)
+                                        .bg(Color::Black)
+                                )
+                        }
+                    })
+                    .collect();
+
+                let contenido_biblioteca = List::new(items)
+                    .block(bloque_biblioteca)
+                    .style(Style::default().bg(Color::Black));
+
+                f.render_widget(contenido_biblioteca, area_biblioteca);
+            }
             // REPRODUCTOR
 
             let partes_reproductor = Layout::default()
@@ -1135,7 +1308,7 @@ fn main() -> io::Result<()> {
             // CONTROLES
 
             let controles = Paragraph::new(
-                "J=> Previous      K=> Down       i=> Up       L=> Next"
+                "[j] Previous  [k] Down [i]Up  [L] Next  [/] Search  [Esc] Exit search"
             )
             .style(
                 Style::default()
@@ -1165,7 +1338,57 @@ fn main() -> io::Result<()> {
         if event::poll(Duration::from_millis(30))? {
             match event::read()? {
                 Event::Key(key) => {
+                    if busqueda_activa && !matches!(modo, Modo::Download) {
+                        if key.code == KeyCode::Enter {
+                            let resultados = buscar_canciones(&biblioteca, &consulta);
+
+                            if let Some(&indice) = resultados.get(seleccion_busqueda) {
+                                seleccion = indice;
+                                inicio_lista = seleccion;
+                                busqueda_activa = false;
+                                consulta.clear();
+                                seleccion_busqueda = 0;
+                            } else {
+                                continue;
+                            }
+                        } else {
+                            match key.code {
+                                KeyCode::Char(c) => {
+                                    consulta.push(c);
+                                    seleccion_busqueda = 0;
+                                }
+                                KeyCode::Backspace => {
+                                    consulta.pop();
+                                    seleccion_busqueda = 0;
+                                }
+                                KeyCode::Esc => {
+                                    busqueda_activa = false;
+                                    consulta.clear();
+                                    seleccion_busqueda = 0;
+                                }
+                                KeyCode::Up => {
+                                    if seleccion_busqueda > 0 {
+                                        seleccion_busqueda -= 1;
+                                    }
+                                }
+                                KeyCode::Down => {
+                                    let cantidad = buscar_canciones(&biblioteca, &consulta).len();
+                                    if seleccion_busqueda + 1 < cantidad {
+                                        seleccion_busqueda += 1;
+                                    }
+                                }
+                                _ => {}
+                            }
+
+                            continue;
+                        }
+                    }
                     match key.code {
+                        KeyCode::Char('/') if !matches!(modo, Modo::Download) => {
+                            busqueda_activa = true;
+                            consulta.clear();
+                            seleccion_busqueda = 0;
+                        }
                         codigo if matches!(modo, Modo::Download) => {
                             match codigo {
                                 KeyCode::Char(c) => {
@@ -1356,7 +1579,9 @@ fn main() -> io::Result<()> {
                                 );
                             });
 
-                            color_portada = Color::White;
+                            color_inicio=color_portada;
+                            color_objetivo=Color::White;
+                            inicio_transicion=Instant::now();
                             portada_estado = None;
 
                             if let Ok(archivo) = read_from_path(&ruta) {
@@ -1372,8 +1597,9 @@ fn main() -> io::Result<()> {
 
                                             if let Some((&(r, g, b), _)) =
                                                 colores.iter().max_by_key(|(_, cantidad)| *cantidad)
-                                            {
-                                                color_portada = Color::Rgb(r, g, b);
+                                            {   color_inicio = color_portada;
+                                                color_objetivo = Color::Rgb(r, g, b);
+                                                inicio_transicion=Instant::now();
                                             }
 
                                             portada_estado = Some(

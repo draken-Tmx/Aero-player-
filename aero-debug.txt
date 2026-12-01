@@ -1,0 +1,2 @@
+Protocolo: Kitty
+Capacidades: [Kitty, Sixel, CellSize(Some((15, 33)))]
