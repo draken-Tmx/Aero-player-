@@ -471,6 +471,8 @@ fn recortar_centrado(imagen: image::DynamicImage, aspecto: f32) -> image::Dynami
 }
 
 fn main() -> io::Result<()> {
+    // el tema siempre necesita color, ignorar NO_COLOR
+    crossterm::style::Colored::set_ansi_color_disabled(false);
     let configuracion = config::cargar_config()?;
     let ruta_musica = configuracion.music_dir;
     let canciones = fs::read_dir(&ruta_musica)?;
