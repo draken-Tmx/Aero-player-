@@ -27,7 +27,7 @@ Características
 - Descarga de audio desde YouTube.
 - Progreso de descarga en tiempo real.
 - Descargador persistente en Python para evitar iniciar el proceso en cada descarga.
-- Discord Rich Presence nativo sin login: muestra la cancion, artista, progreso y portada de YouTube en el perfil.
+- Discord Rich Presence nativo sin login: muestra la cancion, artista, progreso y portada de YouTube en el perfil. (Solo PC nativo la version de android en desarrollo)
 
 ## Compatibilidad
 
