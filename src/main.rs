@@ -56,7 +56,7 @@ use ratatui::{
     Terminal,
     backend::CrosstermBackend,
     widgets::{Block, Borders, Paragraph,List,ListItem},
-    layout::{Layout, Direction, Constraint, Alignment},
+    layout::{Layout, Direction, Constraint, Alignment,Rect},
     style::{Style, Color,Modifier},
     text::{Line},
 };
@@ -1000,7 +1000,7 @@ fn main() -> io::Result<()> {
                 let secciones = Layout::default()
                     .direction(Direction::Vertical)
                     .constraints([
-                        Constraint::Min(19),
+                        Constraint::Min(14),
                         Constraint::Length(2),
                         Constraint::Length(3),
                         Constraint::Length(3),
@@ -1013,14 +1013,22 @@ fn main() -> io::Result<()> {
 
 
                 // PORTADA
+                let alto_portada = 19.min(secciones[0].height);
+
+                let marco_portada = Rect {
+                    x: secciones[0].x,
+                    y: secciones[0].y,
+                    width: secciones[0].width,
+                    height: alto_portada,
+                };
+
                 let bloque_portada = Block::default()
                     .title(" NOW PLAYING ")
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(color_portada));
 
-                let area_portada = bloque_portada.inner(secciones[0]);
-                f.render_widget(bloque_portada, secciones[0]);
-
+                let area_portada = bloque_portada.inner(marco_portada);
+                f.render_widget(bloque_portada, marco_portada);
                 let segundos_actual = tiempo_actual as u64;
                 let segundos_total = duracion_total as u64;
 
@@ -1198,7 +1206,7 @@ fn main() -> io::Result<()> {
                     .constraints([
                         Constraint::Min(0),
                         Constraint::Length(2),
-                        Constraint::Length(9),
+                        Constraint::Length(14),
                         Constraint::Length(2),
                         Constraint::Length(4),
                         Constraint::Length(1),
