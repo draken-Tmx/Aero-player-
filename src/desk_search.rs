@@ -2,10 +2,10 @@ use crate::buscar_canciones;
 use crate::ui_desktop::{acento, borde, panel, TEXT};
 use crate::AppState;
 use ratatui::{
-    Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     widgets::{Block, Borders, List, ListItem, Paragraph},
+    Frame,
 };
 
 pub fn draw(f: &mut Frame, area: Rect, state: &AppState) {
@@ -30,7 +30,10 @@ pub fn draw(f: &mut Frame, area: Rect, state: &AppState) {
         .enumerate()
         .map(|(i, &indice)| {
             let estilo = if i == state.seleccion_busqueda {
-                Style::default().bg(acento(state.color_portada)).fg(Color::Black).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .bg(acento(state.color_portada))
+                    .fg(Color::Black)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(TEXT)
             };

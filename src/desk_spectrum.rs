@@ -1,10 +1,10 @@
 use crate::ui_desktop::{acento, escalar, fondo};
 use crate::AppState;
 use ratatui::{
-    Frame,
     layout::Rect,
     style::{Color, Style},
     widgets::Block,
+    Frame,
 };
 use std::cell::RefCell;
 use std::time::Instant;
@@ -47,7 +47,10 @@ fn gradiente(t: f32, base: Color) -> Color {
 }
 
 pub fn draw(f: &mut Frame, area: Rect, state: &mut AppState) {
-    f.render_widget(Block::default().style(Style::default().bg(fondo(state.color_portada))), area);
+    f.render_widget(
+        Block::default().style(Style::default().bg(fondo(state.color_portada))),
+        area,
+    );
 
     let base_color = state.color_portada;
     let espectro = state.espectro_actual;
@@ -114,7 +117,11 @@ pub fn draw(f: &mut Frame, area: Rect, state: &mut AppState) {
         for i in 0..cantidad {
             let cur = st.target[i];
             let left = if i > 0 { st.target[i - 1] } else { cur };
-            let right = if i + 1 < cantidad { st.target[i + 1] } else { cur };
+            let right = if i + 1 < cantidad {
+                st.target[i + 1]
+            } else {
+                cur
+            };
             flowed[i] = (cur + flow_k * (left + right - 2.0 * cur)).clamp(0.0, 1.0);
         }
 

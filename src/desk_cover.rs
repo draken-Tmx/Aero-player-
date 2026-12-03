@@ -1,10 +1,10 @@
 use crate::ui_desktop::{borde, panel, MUTED};
 use crate::AppState;
 use ratatui::{
-    Frame,
     layout::{Alignment, Rect},
     style::Style,
     widgets::{Block, Borders, Paragraph},
+    Frame,
 };
 use ratatui_image::{FilterType, Resize, StatefulImage};
 

@@ -1,7 +1,6 @@
 use crate::ui_desktop::{acento, borde, MUTED, TEXT};
 use crate::AppState;
 use ratatui::{
-    Frame,
     layout::{Constraint, Rect},
     style::{Color, Modifier, Style},
     text::Text,
@@ -9,6 +8,7 @@ use ratatui::{
         Block, Borders, Cell, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Table,
         TableState,
     },
+    Frame,
 };
 
 fn es_video_id(s: &str) -> bool {

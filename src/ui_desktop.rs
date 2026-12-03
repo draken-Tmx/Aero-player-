@@ -1,10 +1,11 @@
+use ratatui::widgets::{Clear, Paragraph};
 use crate::AppState;
 use crate::Modo;
 use ratatui::{
-    Frame,
     layout::{Constraint, Direction, Layout},
     style::{Color, Style},
-    widgets::{Block, Borders, BorderType},
+    widgets::{Block, BorderType, Borders},
+    Frame,
 };
 
 pub const TEXT: Color = Color::Rgb(216, 214, 232);
@@ -208,7 +209,7 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
             crate::desk_download::draw(f, inner, state);
             return;
         }
-        Modo::Search => {
+        Modo::Search | Modo::SearchPlay => {
             crate::desk_youtube::draw(f, inner, state);
             return;
         }
@@ -248,4 +249,56 @@ pub fn render(f: &mut Frame, state: &mut AppState) {
     crate::desk_spectrum::draw(f, right[1], state);
 
     crate::desk_bottom::draw(f, rows[3], state);
+
+    if state.mostrar_ayuda {
+        let vertical = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Percentage(20),
+                Constraint::Percentage(60),
+                Constraint::Percentage(20),
+            ])
+            .split(area);
+
+        let horizontal = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Percentage(15),
+                Constraint::Percentage(70),
+                Constraint::Percentage(15),
+            ])
+            .split(vertical[1]);
+
+        let popup = horizontal[1];
+
+        f.render_widget(Clear, popup);
+
+        let ayuda = Paragraph::new(
+            "[Q] Quit\n\
+             [M]     Switch mode\n\
+             [I] Up / Previous item\n\
+             [K] Down / Next item\n\
+             [J]       Previous track\n\
+             [L]       Next track\n\
+             [Space]   Play / Pause\n\
+             [A]       Auto play\n\
+             [R]      Shuffle\n\
+             [V]       YouTube Player\n\
+             [S]      YouTube Download\n\
+             [/]       Local Search\n\
+             H / Esc Close help"
+        )
+        .block(
+            Block::default()
+                .title(" Keyboard Shortcuts ")
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .border_style(Style::default().fg(ACCENT))
+                .style(Style::default().bg(Color::Rgb(15, 15, 22))),
+        )
+        .style(Style::default().fg(TEXT));
+
+        f.render_widget(ayuda, popup);
+    }
 }
+

@@ -1,83 +1,64 @@
-
 // IMPORTS
 use serde_json::Value;
 mod config;
-mod rpc;
-mod ui_draken;
-mod ui_desktop;
-mod desk_top;
-mod desk_tabs;
-mod desk_cover;
-mod desk_table;
-mod desk_spectrum;
 mod desk_bottom;
-mod desk_search;
-mod desk_youtube;
+mod desk_cover;
 mod desk_download;
-use std::sync::mpsc;
-use std::time::{Duration,Instant};
-use spectrum_analyzer::{
-    samples_fft_to_spectrum,
-    FrequencyLimit,
-};
-use spectrum_analyzer::windows::hann_window;
+mod desk_search;
+mod desk_spectrum;
+mod desk_table;
+mod desk_tabs;
+mod desk_top;
+mod desk_youtube;
+mod rpc;
+mod ui_desktop;
+mod ui_draken;
+mod youtube_player;
 use spectrum_analyzer::scaling::divide_by_N;
+use spectrum_analyzer::windows::hann_window;
+use spectrum_analyzer::{samples_fft_to_spectrum, FrequencyLimit};
 use std::fs;
 use std::fs::File;
 use std::io;
-use std::io::{BufRead, BufReader,Write};
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::sync::{
-    Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc,
 };
+use std::time::{Duration, Instant};
 
 use crossterm::{
     event::{
-        self,
-        Event,
-        KeyCode,
-        EnableBracketedPaste,
-        EnableMouseCapture,
-        DisableMouseCapture,
-        MouseButton,
-        MouseEventKind,
+        self, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, KeyCode,
+        MouseButton, MouseEventKind,
     },
     execute,
-    terminal::{
-        enable_raw_mode,
-        disable_raw_mode,
-        EnterAlternateScreen,
-        LeaveAlternateScreen,
-    },
+    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
 
 use ratatui::{
-    Terminal,
     backend::CrosstermBackend,
-    widgets::{Block, Borders, Paragraph,List,ListItem},
-    layout::{Layout, Direction, Constraint, Alignment,Rect},
-    style::{Style, Color,Modifier},
-    text::{Line},
+    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    style::{Color, Modifier, Style},
+    text::Line,
+    widgets::{Block, BorderType,Borders,Clear, List, ListItem, Paragraph},
+    Terminal,
 };
 
-use ratatui_image::{
-    picker::Picker,
-    StatefulImage,
-    protocol::StatefulProtocol,
+use ratatui_image::{picker::Picker, protocol::StatefulProtocol,FilterType,Resize, StatefulImage};
+
+use lofty::{
+    file::{AudioFile, TaggedFileExt},
+    read_from_path,
 };
 
-use lofty::{read_from_path, file::{TaggedFileExt,AudioFile}};
+use symphonia::core::{audio::SampleBuffer, io::MediaSourceStream, probe::Hint};
 
-use symphonia::core::{
-    audio::SampleBuffer,
-    io::MediaSourceStream,
-    probe::Hint,
-};
-
-use symphonia::default::get_probe;
 use symphonia::core::formats::{SeekMode, SeekTo};
 use symphonia::core::units::Time;
+use symphonia::default::get_probe;
 
 use psimple::Simple;
 use pulse::sample::{Format, Spec};
@@ -93,14 +74,16 @@ pub struct ResultadoYoutube {
     pub titulo: String,
     pub autor: String,
     pub duracion: String,
+    pub miniatura: String,
 }
 
-#[derive(Clone,Copy)]
+#[derive(Clone, Copy)]
 pub enum Modo {
     Full,
     Compact,
     Download,
     Search,
+    SearchPlay,
 }
 
 fn es_desktop() -> bool {
@@ -138,6 +121,7 @@ pub struct AppState<'a> {
     pub gotas: &'a mut Vec<Gota>,
     pub ultimo_frame: &'a mut Instant,
     pub modo: Modo,
+    pub mostrar_ayuda: bool,
     pub logo_estado: &'a mut Option<StatefulProtocol>,
     pub url_descarga: &'a str,
     pub estado_descarga: &'a str,
@@ -169,35 +153,26 @@ fn siguiente_aleatoria(actual: usize, total: usize) -> usize {
     siguiente
 }
 fn reproducir(
-    ruta:String,
-    activo:Arc<AtomicBool>,
-    pausado:Arc<AtomicBool>,
-    tx:mpsc::Sender<Vec<(f32,f32)>>,
+    ruta: String,
+    activo: Arc<AtomicBool>,
+    pausado: Arc<AtomicBool>,
+    tx: mpsc::Sender<Vec<(f32, f32)>>,
     tx_progreso: mpsc::Sender<(f64, f64)>,
     tx_fin: mpsc::Sender<()>,
     seek_ms: Arc<AtomicU64>,
-){
+) {
     let mut muestras_fft: Vec<f32> = Vec::with_capacity(2048);
-    let archivo=match File::open(&ruta){
-        Ok(archivo)=>archivo,
-        Err(_)=>return,
-
+    let archivo = match File::open(&ruta) {
+        Ok(archivo) => archivo,
+        Err(_) => return,
     };
 
-    let mss = MediaSourceStream::new(
-        Box::new(archivo),
-        Default::default(),
-    );
+    let mss = MediaSourceStream::new(Box::new(archivo), Default::default());
 
     let mut hint = Hint::new();
     hint.with_extension("mp3");
 
-    let probed = match get_probe().format(
-        &hint,
-        mss,
-        &Default::default(),
-        &Default::default(),
-    ) {
+    let probed = match get_probe().format(&hint, mss, &Default::default(), &Default::default()) {
         Ok(probed) => probed,
         Err(_) => return,
     };
@@ -207,10 +182,7 @@ fn reproducir(
     let pista = match formato
         .tracks()
         .iter()
-        .find(|pista| {
-            pista.codec_params.codec
-                != symphonia::core::codecs::CODEC_TYPE_NULL
-        })
+        .find(|pista| pista.codec_params.codec != symphonia::core::codecs::CODEC_TYPE_NULL)
     {
         Some(pista) => pista,
         None => return,
@@ -218,17 +190,12 @@ fn reproducir(
 
     let id_pista = pista.id;
 
-    let frecuencia = pista
-        .codec_params
-        .sample_rate
-        .unwrap_or(48000);
-    let duracion=read_from_path(&ruta)
+    let frecuencia = pista.codec_params.sample_rate.unwrap_or(48000);
+    let duracion = read_from_path(&ruta)
         .ok()
-        .map(|archivo|{
-          archivo.properties().duration().as_secs_f64()
-        })
+        .map(|archivo| archivo.properties().duration().as_secs_f64())
         .unwrap_or(0.0);
-    let mut muestras_reproducidas: u64=0; 
+    let mut muestras_reproducidas: u64 = 0;
 
     let canales = pista
         .codec_params
@@ -236,12 +203,11 @@ fn reproducir(
         .map(|canales| canales.count() as u8)
         .unwrap_or(2);
 
-    let mut decodificador = match symphonia::default::get_codecs()
-        .make(&pista.codec_params, &Default::default())
-    {
-        Ok(decodificador) => decodificador,
-        Err(_) => return,
-    };
+    let mut decodificador =
+        match symphonia::default::get_codecs().make(&pista.codec_params, &Default::default()) {
+            Ok(decodificador) => decodificador,
+            Err(_) => return,
+        };
 
     let spec = Spec {
         format: Format::S16NE,
@@ -264,12 +230,10 @@ fn reproducir(
     };
     let mut termino_normal = false;
     while activo.load(Ordering::Relaxed) {
-        while pausado.load(Ordering::Relaxed)
-            && activo.load(Ordering::Relaxed)
-        {
+        while pausado.load(Ordering::Relaxed) && activo.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(10));
         }
-        if !activo.load(Ordering::Relaxed){
+        if !activo.load(Ordering::Relaxed) {
             break;
         }
         let objetivo = seek_ms.load(Ordering::Relaxed);
@@ -295,7 +259,7 @@ fn reproducir(
         let paquete = match formato.next_packet() {
             Ok(paquete) => paquete,
             Err(_) => {
-                termino_normal=true;
+                termino_normal = true;
                 break;
             }
         };
@@ -317,9 +281,8 @@ fn reproducir(
         buffer.copy_interleaved_ref(audio_decodificado);
 
         for frame in buffer.samples().chunks(canales as usize) {
-            let mono = frame.iter()
-                .map(|s| *s as f32)
-                .sum::<f32>() / frame.len() as f32 / i16::MAX as f32;
+            let mono =
+                frame.iter().map(|s| *s as f32).sum::<f32>() / frame.len() as f32 / i16::MAX as f32;
 
             muestras_fft.push(mono);
         }
@@ -339,25 +302,20 @@ fn reproducir(
             muestras_fft.drain(..2048);
         }
 
-        if audio
-            .write(bytemuck::cast_slice(buffer.samples()))
-            .is_err()
-        {
+        if audio.write(bytemuck::cast_slice(buffer.samples())).is_err() {
             break;
         }
 
-        muestras_reproducidas +=
-            (buffer.samples().len() / canales as usize) as u64;
+        muestras_reproducidas += (buffer.samples().len() / canales as usize) as u64;
 
-        let tiempo_actual =
-            muestras_reproducidas as f64 / frecuencia as f64;
+        let tiempo_actual = muestras_reproducidas as f64 / frecuencia as f64;
 
         let _ = tx_progreso.send((tiempo_actual, duracion));
-            }
+    }
 
     let _ = audio.drain();
-    if termino_normal && activo.load(Ordering::Relaxed){
-        let _=tx_fin.send(());
+    if termino_normal && activo.load(Ordering::Relaxed) {
+        let _ = tx_fin.send(());
     }
     activo.store(false, Ordering::Relaxed);
 }
@@ -368,17 +326,11 @@ pub fn buscar_canciones(biblioteca: &[String], consulta: &str) -> Vec<usize> {
     biblioteca
         .iter()
         .enumerate()
-        .filter(|(_, cancion)| {
-            cancion.to_lowercase().contains(&consulta)
-        })
+        .filter(|(_, cancion)| cancion.to_lowercase().contains(&consulta))
         .map(|(indice, _)| indice)
         .collect()
 }
-fn interpolar_color(
-    inicio: Color,
-    destino: Color,
-    progreso: f64,
-) -> Color {
+fn interpolar_color(inicio: Color, destino: Color, progreso: f64) -> Color {
     let (r1, g1, b1) = match inicio {
         Color::Rgb(r, g, b) => (r, g, b),
         Color::White => (255, 255, 255),
@@ -391,16 +343,9 @@ fn interpolar_color(
         _ => (255, 255, 255),
     };
 
-    let mezclar = |a: u8, b: u8| {
-        (a as f64 + (b as f64 - a as f64) * progreso)
-            .round() as u8
-    };
+    let mezclar = |a: u8, b: u8| (a as f64 + (b as f64 - a as f64) * progreso).round() as u8;
 
-    Color::Rgb(
-        mezclar(r1, r2),
-        mezclar(g1, g2),
-        mezclar(b1, b2),
-    )
+    Color::Rgb(mezclar(r1, r2), mezclar(g1, g2), mezclar(b1, b2))
 }
 
 fn color_lista(color: Color) -> Color {
@@ -409,20 +354,21 @@ fn color_lista(color: Color) -> Color {
         _ => (255, 255, 255),
     };
 
-    let aclarar = |valor: u8| {
-        (valor as f32 + (255.0 - valor as f32) * 0.45) as u8
-    };
+    let aclarar = |valor: u8| (valor as f32 + (255.0 - valor as f32) * 0.45) as u8;
 
-    Color::Rgb(
-        aclarar(r),
-        aclarar(g),
-        aclarar(b),
-    )
+    Color::Rgb(aclarar(r), aclarar(g), aclarar(b))
 }
 fn parse_song(nombre: &str) -> (String, String) {
     let base = nombre.rsplit_once('.').map(|(b, _)| b).unwrap_or(nombre);
     let base = match base.rsplit_once('.') {
-        Some((b, id)) if id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => b,
+        Some((b, id))
+            if id.len() == 11
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+        {
+            b
+        }
         _ => base,
     };
     match base.split_once(" - ") {
@@ -469,7 +415,25 @@ fn recortar_centrado(imagen: image::DynamicImage, aspecto: f32) -> image::Dynami
         imagen.crop_imm(0, y, w as u32, nuevo_h)
     }
 }
+fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage((100 - percent_y) / 2),
+            Constraint::Percentage(percent_y),
+            Constraint::Percentage((100 - percent_y) / 2),
+        ])
+        .split(area);
 
+    Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage((100 - percent_x) / 2),
+            Constraint::Percentage(percent_x),
+            Constraint::Percentage((100 - percent_x) / 2),
+        ])
+        .split(vertical[1])[1]
+}
 fn main() -> io::Result<()> {
     // el tema siempre necesita color, ignorar NO_COLOR
     crossterm::style::Colored::set_ansi_color_disabled(false);
@@ -479,38 +443,34 @@ fn main() -> io::Result<()> {
     let mut biblioteca: Vec<String> = Vec::new();
 
     for cancion in canciones {
-    let cancion = cancion?;
+        let cancion = cancion?;
 
-    if !cancion.file_type()?.is_file() {
-        continue;
+        if !cancion.file_type()?.is_file() {
+            continue;
+        }
+
+        let ruta = cancion.path();
+
+        let extension = ruta
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+
+        let formatos = [
+            "mp3", "flac", "wav", "ogg", "opus", "m4a", "aac", "aiff", "alac", "ape", "mp2",
+        ];
+
+        if formatos.contains(&extension.as_str()) {
+            biblioteca.push(cancion.file_name().to_string_lossy().to_string());
+        }
     }
-
-    let ruta = cancion.path();
-
-    let extension = ruta
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-
-    let formatos = [
-        "mp3", "flac", "wav", "ogg",
-        "opus", "m4a", "aac", "aiff",
-        "alac", "ape", "mp2",
-    ];
-
-    if formatos.contains(&extension.as_str()) {
-        biblioteca.push(
-            cancion.file_name().to_string_lossy().to_string()
-        );
-    }
-}
 
     biblioteca.sort();
 
     enable_raw_mode()?;
     execute!(
-    io::stdout(),
+        io::stdout(),
         EnterAlternateScreen,
         EnableBracketedPaste,
         EnableMouseCapture
@@ -536,7 +496,9 @@ fn main() -> io::Result<()> {
                 ultimo = tam;
                 estable = Instant::now();
             }
-            if estable.elapsed() >= Duration::from_millis(120) || inicio.elapsed() >= Duration::from_millis(500) {
+            if estable.elapsed() >= Duration::from_millis(120)
+                || inicio.elapsed() >= Duration::from_millis(500)
+            {
                 break;
             }
             std::thread::sleep(Duration::from_millis(16));
@@ -547,6 +509,7 @@ fn main() -> io::Result<()> {
     let mut tecla_pendiente: Option<crossterm::event::KeyEvent> = None;
     let mut arrastre_barra: Option<(u16, u16)> = None;
     let mut modo = Modo::Full;
+    let mut modo_anterior = Modo::Full;
     let mut seleccion: usize = 0;
     let mut inicio_lista: usize = 0;
     let mut busqueda_activa = false;
@@ -569,7 +532,7 @@ fn main() -> io::Result<()> {
     let mut rpc = rpc::Rpc::new();
     rpc.set_token(configuracion.discord_token.clone());
     rpc.connect();
-    let mut color_portada:Color;
+    let mut color_portada: Color;
     let mut color_inicio = Color::White;
     let mut color_objetivo = Color::White;
     let mut inicio_transicion = Instant::now();
@@ -582,9 +545,10 @@ fn main() -> io::Result<()> {
     let mut nombre_anterior_titulo = String::new();
     let mut desplazamiento_titulo: usize = 0;
     let mut ultimo_movimiento_titulo = Instant::now();
-
+    let mut mostrar_ayuda = false;
     let mut audio_activo: Option<Arc<AtomicBool>> = None;
     let mut audio_pausado: Option<Arc<AtomicBool>> = None;
+    let mut reproduccion_youtube = false;
     let seek_ms = Arc::new(AtomicU64::new(u64::MAX));
     let (tx, rx) = mpsc::channel::<Vec<(f32, f32)>>();
     let (tx_progreso, rx_progreso) = mpsc::channel::<(f64, f64)>();
@@ -599,12 +563,14 @@ fn main() -> io::Result<()> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let mut entrada_downloader = proceso_downloader.stdin.take().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::Other, "No se pudo abrir stdin de Python")
-    })?;
-    let salida_downloader = proceso_downloader.stdout.take().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::Other, "No se pudo abrir stdout de Python")
-    })?;
+    let mut entrada_downloader = proceso_downloader
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "No se pudo abrir stdin de Python"))?;
+    let salida_downloader = proceso_downloader
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "No se pudo abrir stdout de Python"))?;
     let tx_downloader = tx_descarga.clone();
     std::thread::spawn(move || {
         let lector = BufReader::new(salida_downloader);
@@ -630,35 +596,38 @@ fn main() -> io::Result<()> {
         let progreso = if transcurrido <= retraso_transicion {
             0.0
         } else {
-            ((transcurrido - retraso_transicion).as_secs_f64()
-                / duracion_transicion.as_secs_f64())
+            ((transcurrido - retraso_transicion).as_secs_f64() / duracion_transicion.as_secs_f64())
                 .clamp(0.0, 1.0)
         };
 
-        color_portada = interpolar_color(
-            color_inicio,
-            color_objetivo,
-            progreso,
-        );
+        color_portada = interpolar_color(color_inicio, color_objetivo, progreso);
 
         if progreso >= 1.0 {
             color_portada = color_objetivo;
         }
         while let Ok(espectro) = rx.try_recv() {
-
             espectro_actual = espectro;
         }
-        while let Ok((actual,total))=rx_progreso.try_recv(){
-            tiempo_actual=actual;
-            duracion_total=total;
+        while let Ok((actual, total)) = rx_progreso.try_recv() {
+            tiempo_actual = actual;
+            duracion_total = total;
         }
         if tiempo_actual > 0.0 && duracion_total > 0.0 {
             static mut LAST_RPC: f64 = 0.0;
             unsafe {
                 if (tiempo_actual - LAST_RPC).abs() > 5.0 {
                     LAST_RPC = tiempo_actual;
-                    let pausado = audio_pausado.as_ref().map(|p| p.load(Ordering::Relaxed)).unwrap_or(false);
-                    rpc_update(&mut rpc, &nombre_actual, tiempo_actual, duracion_total, pausado);
+                    let pausado = audio_pausado
+                        .as_ref()
+                        .map(|p| p.load(Ordering::Relaxed))
+                        .unwrap_or(false);
+                    rpc_update(
+                        &mut rpc,
+                        &nombre_actual,
+                        tiempo_actual,
+                        duracion_total,
+                        pausado,
+                    );
                 }
             }
         }
@@ -674,6 +643,7 @@ fn main() -> io::Result<()> {
                                     titulo: item["titulo"].as_str().unwrap_or("").to_string(),
                                     autor: item["autor"].as_str().unwrap_or("").to_string(),
                                     duracion: item["duracion"].as_str().unwrap_or("").to_string(),
+                                    miniatura: item["miniatura"].as_str().unwrap_or("").to_string(),
                                 });
                             }
                         }
@@ -682,8 +652,7 @@ fn main() -> io::Result<()> {
                     }
 
                     "progreso" => {
-                        progreso_descarga =
-                            datos["porcentaje"].as_f64().unwrap_or(0.0);
+                        progreso_descarga = datos["porcentaje"].as_f64().unwrap_or(0.0);
                         estado_descarga = "Downloading..".to_string();
                     }
 
@@ -691,9 +660,7 @@ fn main() -> io::Result<()> {
                         descargando = false;
                         url_descarga.clear();
                         progreso_descarga = 100.0;
-                        let titulo = datos["titulo"]
-                            .as_str()
-                            .unwrap_or("Unknown Song");
+                        let titulo = datos["titulo"].as_str().unwrap_or("Unknown Song");
 
                         estado_descarga = format!("Downloaded: {}", titulo);
 
@@ -701,13 +668,13 @@ fn main() -> io::Result<()> {
                             biblioteca.clear();
 
                             let formatos = [
-                                "mp3", "flac", "wav", "ogg",
-                                "opus", "m4a", "aac", "aiff",
-                                "alac", "ape", "mp2",
+                                "mp3", "flac", "wav", "ogg", "opus", "m4a", "aac", "aiff", "alac",
+                                "ape", "mp2",
                             ];
 
                             for cancion in canciones.flatten() {
-                                if !cancion.file_type()
+                                if !cancion
+                                    .file_type()
                                     .map(|tipo| tipo.is_file())
                                     .unwrap_or(false)
                                 {
@@ -723,9 +690,8 @@ fn main() -> io::Result<()> {
                                     .to_lowercase();
 
                                 if formatos.contains(&extension.as_str()) {
-                                    biblioteca.push(
-                                        cancion.file_name().to_string_lossy().to_string()
-                                    );
+                                    biblioteca
+                                        .push(cancion.file_name().to_string_lossy().to_string());
                                 }
                             }
 
@@ -745,97 +711,102 @@ fn main() -> io::Result<()> {
                 }
             }
         }
-            if rx_fin.try_recv().is_ok() && automatico && !biblioteca.is_empty() {
-              seleccion = if aleatorio{
-                 siguiente_aleatoria(seleccion,biblioteca.len())
-            }else{
-               (seleccion + 1) % biblioteca.len()
-            };
+        if rx_fin.try_recv().is_ok() {
+            if reproduccion_youtube {
+                reproduccion_youtube = false;
+            } else if automatico && !biblioteca.is_empty() {
+                seleccion = if aleatorio {
+                    siguiente_aleatoria(seleccion, biblioteca.len())
+                } else {
+                    (seleccion + 1) % biblioteca.len()
+                };
 
-            let ruta = format!("{}/{}", ruta_musica, biblioteca[seleccion]);
-            nombre_actual = biblioteca[seleccion].clone();
+                let ruta = format!("{}/{}", ruta_musica, biblioteca[seleccion]);
+                nombre_actual = biblioteca[seleccion].clone();
 
-            rpc_update(&mut rpc, &nombre_actual, 0.0, 0.0, false);
+                rpc_update(&mut rpc, &nombre_actual, 0.0, 0.0, false);
 
-            tiempo_actual = 0.0;
-            duracion_total = 0.0;
+                tiempo_actual = 0.0;
+                duracion_total = 0.0;
 
-            if let Some(activo) = audio_activo.take() {
-                activo.store(false, Ordering::Relaxed);
-            }
+                if let Some(activo) = audio_activo.take() {
+                    activo.store(false, Ordering::Relaxed);
+                }
 
+                let activo = Arc::new(AtomicBool::new(true));
+                let pausado = Arc::new(AtomicBool::new(false));
+                let activo_hilo = Arc::clone(&activo);
+                let pausado_hilo = Arc::clone(&pausado);
+                reproduccion_youtube = false;
+                audio_activo = Some(activo);
+                audio_pausado = Some(pausado);
 
-            let activo = Arc::new(AtomicBool::new(true));
-            let pausado = Arc::new(AtomicBool::new(false));
+                let tx_audio = tx.clone();
+                let tx_progreso_audio = tx_progreso.clone();
+                let tx_fin_audio = tx_fin.clone();
+                let ruta_audio = ruta.clone();
+                let seek_audio = Arc::clone(&seek_ms);
 
-            let activo_hilo = Arc::clone(&activo);
-            let pausado_hilo = Arc::clone(&pausado);
+                std::thread::spawn(move || {
+                    reproducir(
+                        ruta_audio,
+                        activo_hilo,
+                        pausado_hilo,
+                        tx_audio,
+                        tx_progreso_audio,
+                        tx_fin_audio,
+                        seek_audio,
+                    );
+                });
 
-            audio_activo = Some(activo);
-            audio_pausado = Some(pausado);
+                portada_estado = None;
+                portada_desktop = None;
 
-            let tx_audio = tx.clone();
-            let tx_progreso_audio = tx_progreso.clone();
-            let tx_fin_audio = tx_fin.clone();
-            let ruta_audio = ruta.clone();
-            let seek_audio = Arc::clone(&seek_ms);
+                if let Ok(archivo) = read_from_path(&ruta) {
+                    if let Some(tag) = archivo.primary_tag() {
+                        if let Some(portada) = tag.pictures().first() {
+                            if let Ok(imagen) = image::load_from_memory(portada.data()) {
+                                let mut colores = std::collections::HashMap::new();
 
-            std::thread::spawn(move || {
-                reproducir(
-                    ruta_audio,
-                    activo_hilo,
-                    pausado_hilo,
-                    tx_audio,
-                    tx_progreso_audio,
-                    tx_fin_audio,
-                    seek_audio,
-                );
-            });
-
-            portada_estado = None;
-            portada_desktop = None;
-
-            if let Ok(archivo) = read_from_path(&ruta) {
-                if let Some(tag) = archivo.primary_tag() {
-                    if let Some(portada) = tag.pictures().first() {
-                        if let Ok(imagen) = image::load_from_memory(portada.data()) {
-                            let mut colores = std::collections::HashMap::new();
-
-                            for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels() {
-                                let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
-                                let lum = (r as u32 * 3 + g as u32 * 6 + b as u32) / 10;
-                                if lum < 25 || lum > 235 {
-                                    continue;
+                                for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels() {
+                                    let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
+                                    let lum = (r as u32 * 3 + g as u32 * 6 + b as u32) / 10;
+                                    if lum < 25 || lum > 235 {
+                                        continue;
+                                    }
+                                    *colores.entry((r, g, b)).or_insert(0usize) += 1;
                                 }
-                                *colores.entry((r, g, b)).or_insert(0usize) += 1;
-                            }
 
-                            let elegido = colores.iter()
-                                .map(|(&(r, g, b), &n)| {
-                                    let max = r.max(g).max(b) as f32;
-                                    let min = r.min(g).min(b) as f32;
-                                    let sat = if max > 0.0 { (max - min) / max } else { 0.0 };
-                                    let peso = n as f32 * (0.2 + sat);
-                                    ((r, g, b), peso)
-                                })
-                                .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
-                                .map(|(c, _)| c);
-                            if let Some((r, g, b)) = elegido {
-                                color_inicio = color_portada;
-                                color_objetivo = ui_desktop::saturar(Color::Rgb(r, g, b), 0.5, 0.55);
-                                inicio_transicion=Instant::now();
-                            }
+                                let elegido = colores
+                                    .iter()
+                                    .map(|(&(r, g, b), &n)| {
+                                        let max = r.max(g).max(b) as f32;
+                                        let min = r.min(g).min(b) as f32;
+                                        let sat = if max > 0.0 { (max - min) / max } else { 0.0 };
+                                        let peso = n as f32 * (0.2 + sat);
+                                        ((r, g, b), peso)
+                                    })
+                                    .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+                                    .map(|(c, _)| c);
+                                if let Some((r, g, b)) = elegido {
+                                    color_inicio = color_portada;
+                                    color_objetivo =
+                                        ui_desktop::saturar(Color::Rgb(r, g, b), 0.5, 0.55);
+                                    inicio_transicion = Instant::now();
+                                }
 
-                            portada_aspecto = imagen.width() as f32 / imagen.height().max(1) as f32;
-                            let recortada = recortar_centrado(imagen.clone(), aspecto_panel_desktop());
-                            portada_desktop = Some(picker.new_resize_protocol(recortada));
-                            portada_estado = Some(picker.new_resize_protocol(imagen));
+                                portada_aspecto =
+                                    imagen.width() as f32 / imagen.height().max(1) as f32;
+                                let recortada =
+                                    recortar_centrado(imagen.clone(), aspecto_panel_desktop());
+                                portada_desktop = Some(picker.new_resize_protocol(recortada));
+                                portada_estado = Some(picker.new_resize_protocol(imagen));
+                            }
                         }
                     }
                 }
             }
         }
-        
         terminal.draw(|f| {
             if es_desktop() {
                 let mut state = AppState {
@@ -861,6 +832,7 @@ fn main() -> io::Result<()> {
                     gotas: &mut gotas,
                     ultimo_frame: &mut ultimo_frame,
                     modo,
+                    mostrar_ayuda,
                     logo_estado: &mut logo_estado,
                     url_descarga: &url_descarga,
                     estado_descarga: &estado_descarga,
@@ -879,25 +851,16 @@ fn main() -> io::Result<()> {
 
             let mut texto_biblioteca = String::new();
 
-            for (i, cancion) in biblioteca
-                .iter()
-                .enumerate()
-                .skip(inicio_lista)
-                
-            {
+            for (i, cancion) in biblioteca.iter().enumerate().skip(inicio_lista) {
                 if i == seleccion {
-                    texto_biblioteca.push_str(
-                        &format!("> {}\n", cancion)
-                    );
+                    texto_biblioteca.push_str(&format!("> {}\n", cancion));
                 } else {
-                    texto_biblioteca.push_str(
-                        &format!("  {}\n", cancion)
-                    );
+                    texto_biblioteca.push_str(&format!("  {}\n", cancion));
                 }
             }
-            let area=f.area();
+            let area = f.area();
 
-            if let Modo::Search = modo {
+            if matches!(modo,Modo::Search | Modo::SearchPlay) {
                 let marco = Block::default()
                     .title(" YouTube Search ")
                     .borders(Borders::ALL)
@@ -942,12 +905,7 @@ fn main() -> io::Result<()> {
                     .map(|(i, resultado)| {
                         let titulo: String = resultado.titulo.chars().take(58).collect();
                         let autor: String = resultado.autor.chars().take(24).collect();
-                        let texto = format!(
-                            "{:<60} {:<26} {}",
-                            titulo,
-                            autor,
-                            resultado.duracion
-                        );
+                        let texto = format!("{:<60} {:<26} {}", titulo, autor, resultado.duracion);
 
                         if i == seleccion_youtube {
                             ListItem::new(texto).style(
@@ -957,8 +915,7 @@ fn main() -> io::Result<()> {
                                     .add_modifier(Modifier::BOLD),
                             )
                         } else {
-                            ListItem::new(texto)
-                                .style(Style::default().fg(Color::White))
+                            ListItem::new(texto).style(Style::default().fg(Color::White))
                         }
                     })
                     .collect();
@@ -975,6 +932,8 @@ fn main() -> io::Result<()> {
                     "Searching..."
                 } else if resultados_youtube.is_empty() {
                     "[Enter] search  [Esc] exit"
+                } else if matches!(modo, Modo::SearchPlay) {
+                    "[Enter] Play  [Esc] exit"
                 } else {
                     "[Enter] download  [Esc] exit"
                 };
@@ -1007,10 +966,10 @@ fn main() -> io::Result<()> {
                         Constraint::Min(5),
                     ])
                     .split(dentro);
-                    alto_biblioteca = secciones[4]
-                        .height
-                        .saturating_sub(if busqueda_activa { 5 } else { 2 }).max(1) as usize;
-
+                alto_biblioteca = secciones[4]
+                    .height
+                    .saturating_sub(if busqueda_activa { 5 } else { 2 })
+                    .max(1) as usize;
 
                 // PORTADA
                 let alto_portada = 19.min(secciones[0].height);
@@ -1032,17 +991,9 @@ fn main() -> io::Result<()> {
                 let segundos_actual = tiempo_actual as u64;
                 let segundos_total = duracion_total as u64;
 
-                let tiempo = format!(
-                    "{:02}:{:02}",
-                    segundos_actual / 60,
-                    segundos_actual % 60
-                );
+                let tiempo = format!("{:02}:{:02}", segundos_actual / 60, segundos_actual % 60);
 
-                let total = format!(
-                    "{:02}:{:02}",
-                    segundos_total / 60,
-                    segundos_total % 60
-                );
+                let total = format!("{:02}:{:02}", segundos_total / 60, segundos_total % 60);
 
                 let proporcion = if duracion_total > 0.0 {
                     (tiempo_actual / duracion_total).clamp(0.0, 1.0)
@@ -1059,14 +1010,9 @@ fn main() -> io::Result<()> {
                     "─".repeat(ancho_barra.saturating_sub(llenos))
                 );
 
-                let progreso = Paragraph::new(format!(
-                    "{:<5} {} {:>5}",
-                    tiempo,
-                    barra,
-                    total
-                ))
-                .alignment(Alignment::Center)
-                .style(Style::default().fg(color_portada));
+                let progreso = Paragraph::new(format!("{:<5} {} {:>5}", tiempo, barra, total))
+                    .alignment(Alignment::Center)
+                    .style(Style::default().fg(color_portada));
 
                 f.render_widget(progreso, secciones[2]);
 
@@ -1082,7 +1028,7 @@ fn main() -> io::Result<()> {
 
                 if let Some(portada) = portada_estado.as_mut() {
                     f.render_stateful_widget(
-                        StatefulImage::default(),
+                        StatefulImage::default().resize(Resize::Scale(Some(FilterType::Lanczos3))),
                         area_portada,
                         portada,
                     );
@@ -1094,23 +1040,16 @@ fn main() -> io::Result<()> {
                 if busqueda_activa {
                     let partes = Layout::default()
                         .direction(Direction::Vertical)
-                        .constraints([
-                            Constraint::Length(3),
-                            Constraint::Min(1),
-                        ])
+                        .constraints([Constraint::Length(3), Constraint::Min(1)])
                         .split(area_playlist);
 
                     let barra_busqueda = Paragraph::new(format!("/{}", consulta))
-                        .style(
-                            Style::default()
-                                .fg(Color::White)
-                                .bg(Color::Black)
-                        )
+                        .style(Style::default().fg(Color::White).bg(Color::Black))
                         .block(
                             Block::default()
                                 .title(" SEARCH ")
                                 .borders(Borders::ALL)
-                                .border_style(Style::default().fg(color_portada))
+                                .border_style(Style::default().fg(color_portada)),
                         );
 
                     f.render_widget(barra_busqueda, partes[0]);
@@ -1130,17 +1069,15 @@ fn main() -> io::Result<()> {
                                 Style::default().fg(color_lista(color_portada))
                             };
 
-                            ListItem::new(format!(" {}", biblioteca[indice]))
-                                .style(estilo)
+                            ListItem::new(format!(" {}", biblioteca[indice])).style(estilo)
                         })
                         .collect();
 
-                    let lista = List::new(items)
-                        .block(
-                            Block::default()
-                                .borders(Borders::ALL)
-                                .border_style(Style::default().fg(color_portada))
-                        );
+                    let lista = List::new(items).block(
+                        Block::default()
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(color_portada)),
+                    );
 
                     f.render_widget(lista, partes[1]);
                 } else {
@@ -1158,31 +1095,28 @@ fn main() -> io::Result<()> {
                                 Style::default().fg(color_lista(color_portada))
                             };
 
-                            ListItem::new(format!(" {}", cancion))
-                                .style(estilo)
+                            ListItem::new(format!(" {}", cancion)).style(estilo)
                         })
                         .collect();
 
-                    let playlist = List::new(items_compactos)
-                        .block(
-                            Block::default()
-                                .title(" PLAYLIST ")
-                                .borders(Borders::ALL)
-                                .border_style(Style::default().fg(color_portada))
-                        );
+                    let playlist = List::new(items_compactos).block(
+                        Block::default()
+                            .title(" PLAYLIST ")
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(color_portada)),
+                    );
 
                     f.render_widget(playlist, area_playlist);
                 }
                 // CONTROLES
                 let controles = Paragraph::new(
-                    "[j] Previous  [SPACE] Play/Pause  [l] Next [i] Up  [k] Down  [m] Switch mode
-                    [/] Search [Esc] Exit search"
+                    "[j] Previous [SPACE] Play/Pause  [l] Next [i] Up  [k] Down [/] Search [H] Help",
                 )
                 .alignment(Alignment::Center)
                 .block(
                     Block::default()
                         .borders(Borders::ALL)
-                        .border_style(Style::default().fg(color_portada))
+                        .border_style(Style::default().fg(color_portada)),
                 );
 
                 f.render_widget(controles, secciones[3]);
@@ -1191,7 +1125,6 @@ fn main() -> io::Result<()> {
             }
 
             if let Modo::Download = modo {
-
                 let marco = Block::default()
                     .title(" Aero Player Download")
                     .borders(Borders::ALL)
@@ -1215,13 +1148,11 @@ fn main() -> io::Result<()> {
                     ])
                     .split(dentro);
 
-                let encabezado = Paragraph::new("AERO")
-                    .alignment(Alignment::Center)
-                    .style(
-                        Style::default()
-                            .fg(color_portada)
-                            .add_modifier(Modifier::BOLD)
-                    );
+                let encabezado = Paragraph::new("AERO").alignment(Alignment::Center).style(
+                    Style::default()
+                        .fg(color_portada)
+                        .add_modifier(Modifier::BOLD),
+                );
 
                 let subtitulo = Paragraph::new("M U S I C   O N L Y")
                     .alignment(Alignment::Center)
@@ -1236,7 +1167,7 @@ fn main() -> io::Result<()> {
                 .block(
                     Block::default()
                         .borders(Borders::ALL)
-                        .border_style(Style::default().fg(color_portada))
+                        .border_style(Style::default().fg(color_portada)),
                 );
 
                 let estado = Paragraph::new(if estado_descarga.is_empty() {
@@ -1246,17 +1177,13 @@ fn main() -> io::Result<()> {
                 })
                 .alignment(Alignment::Center)
                 .style(Style::default().fg(Color::Gray));
-                let porcentaje = Paragraph::new(
-                    format!("{:.1}%", progreso_descarga)
-                )
-                .alignment(Alignment::Center)
-                .style(Style::default().fg(color_portada));
+                let porcentaje = Paragraph::new(format!("{:.1}%", progreso_descarga))
+                    .alignment(Alignment::Center)
+                    .style(Style::default().fg(color_portada));
 
-                let ayuda = Paragraph::new(
-                    "[Enter] Confirm  [Esc] exit"
-                )
-                .alignment(Alignment::Center)
-                .style(Style::default().fg(Color::DarkGray));
+                let ayuda = Paragraph::new("[Enter] Confirm  [Esc] exit")
+                    .alignment(Alignment::Center)
+                    .style(Style::default().fg(Color::DarkGray));
 
                 f.render_widget(encabezado, bloques[1]);
 
@@ -1270,16 +1197,12 @@ fn main() -> io::Result<()> {
                         ])
                         .split(bloques[2])[1];
 
-                    f.render_stateful_widget(
-                        StatefulImage::default(),
-                        area_logo,
-                        logo,
-                    );
+                    f.render_stateful_widget(StatefulImage::default(), area_logo, logo);
                 }
                 f.render_widget(subtitulo, bloques[3]);
                 f.render_widget(campo, bloques[4]);
                 f.render_widget(estado, bloques[5]);
-                f.render_widget(porcentaje,bloques[6]);
+                f.render_widget(porcentaje, bloques[6]);
                 f.render_widget(ayuda, bloques[7]);
                 return;
             }
@@ -1288,10 +1211,7 @@ fn main() -> io::Result<()> {
                 .title(" Aero Player Full Mode ")
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(color_portada))
-                .style(
-                    Style::default()
-                        .bg(Color::Black)
-                );
+                .style(Style::default().bg(Color::Black));
             let dentro = ventana.inner(area);
             f.render_widget(ventana, area);
 
@@ -1305,7 +1225,10 @@ fn main() -> io::Result<()> {
                     Constraint::Length(1),
                 ])
                 .split(dentro);
-            alto_biblioteca = secciones[2].height.saturating_sub(if busqueda_activa {5} else {2}).max(1) as usize;
+            alto_biblioteca = secciones[2]
+                .height
+                .saturating_sub(if busqueda_activa { 5 } else { 2 })
+                .max(1) as usize;
 
             // MENU SUPERIOR
 
@@ -1314,11 +1237,7 @@ fn main() -> io::Result<()> {
                 if aleatorio { "ON" } else { "OFF" },
                 if automatico { "ON" } else { "OFF" },
             ))
-            .style(
-                Style::default()
-                    .fg(color_portada)
-                    .bg(Color::Black)
-            )
+            .style(Style::default().fg(color_portada).bg(Color::Black))
             .alignment(Alignment::Right);
             f.render_widget(menu, secciones[0]);
 
@@ -1326,10 +1245,7 @@ fn main() -> io::Result<()> {
 
             let paneles = Layout::default()
                 .direction(Direction::Horizontal)
-                .constraints([
-                    Constraint::Length(20),
-                    Constraint::Min(0),
-                ])
+                .constraints([Constraint::Length(20), Constraint::Min(0)])
                 .split(secciones[1]);
 
             // BIBLIOTECA
@@ -1338,23 +1254,16 @@ fn main() -> io::Result<()> {
             if busqueda_activa {
                 let partes = Layout::default()
                     .direction(Direction::Vertical)
-                    .constraints([
-                        Constraint::Length(3),
-                        Constraint::Min(1),
-                    ])
+                    .constraints([Constraint::Length(3), Constraint::Min(1)])
                     .split(area_biblioteca);
 
                 let barra_busqueda = Paragraph::new(format!("/{}", consulta))
-                    .style(
-                        Style::default()
-                            .fg(Color::White)
-                            .bg(Color::Black)
-                    )
+                    .style(Style::default().fg(Color::White).bg(Color::Black))
                     .block(
                         Block::default()
                             .title(" SEARCH ")
                             .borders(Borders::ALL)
-                            .border_style(Style::default().fg(color_portada))
+                            .border_style(Style::default().fg(color_portada)),
                     );
 
                 f.render_widget(barra_busqueda, partes[0]);
@@ -1368,15 +1277,13 @@ fn main() -> io::Result<()> {
                         let estilo = if i == seleccion_busqueda {
                             Style::default()
                                 .fg(Color::White)
-                                .bg(color_portada) 
+                                .bg(color_portada)
                                 .add_modifier(Modifier::BOLD)
                         } else {
-                            Style::default()
-                                .fg(color_lista(color_portada))
+                            Style::default().fg(color_lista(color_portada))
                         };
 
-                        ListItem::new(format!("› {}", biblioteca[indice]))
-                            .style(estilo)
+                        ListItem::new(format!("› {}", biblioteca[indice])).style(estilo)
                     })
                     .collect();
 
@@ -1384,7 +1291,7 @@ fn main() -> io::Result<()> {
                     .block(
                         Block::default()
                             .borders(Borders::ALL)
-                            .border_style(Style::default().fg(color_portada))
+                            .border_style(Style::default().fg(color_portada)),
                     )
                     .style(Style::default().bg(Color::Black));
 
@@ -1394,11 +1301,7 @@ fn main() -> io::Result<()> {
                     .title("Music Library ")
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(color_portada))
-                    .style(
-                        Style::default()
-                            .fg(Color::White)
-                            .bg(Color::Black)
-                    );
+                    .style(Style::default().fg(Color::White).bg(Color::Black));
 
                 let items: Vec<ListItem> = biblioteca
                     .iter()
@@ -1406,19 +1309,15 @@ fn main() -> io::Result<()> {
                     .skip(inicio_lista)
                     .map(|(i, cancion)| {
                         if i == seleccion {
-                            ListItem::new(format!("› {}", cancion))
-                                .style(
-                                    Style::default()
-                                        .fg(Color::White)
-                                        .bg(color_portada)
-                                        .add_modifier(Modifier::BOLD)
-                                )
+                            ListItem::new(format!("› {}", cancion)).style(
+                                Style::default()
+                                    .fg(Color::White)
+                                    .bg(color_portada)
+                                    .add_modifier(Modifier::BOLD),
+                            )
                         } else {
                             ListItem::new(format!("  {}", cancion))
-                                .style(
-                                    Style::default()
-                                        .fg(color_lista(color_portada))
-                                )
+                                .style(Style::default().fg(color_lista(color_portada)))
                         }
                     })
                     .collect();
@@ -1453,11 +1352,7 @@ fn main() -> io::Result<()> {
             f.render_widget(bloque_portada, partes_reproductor[0]);
 
             if let Some(portada) = portada_estado.as_mut() {
-                f.render_stateful_widget(
-                    StatefulImage::default(),
-                    area_portada,
-                    portada,
-                );
+                f.render_stateful_widget(StatefulImage::default(), area_portada, portada);
             }
 
             // LLUVIA DIGITAL
@@ -1541,10 +1436,7 @@ fn main() -> io::Result<()> {
 
             let partes_info = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints([
-                    Constraint::Length(2),
-                    Constraint::Length(1),
-                ])
+                .constraints([Constraint::Length(2), Constraint::Length(1)])
                 .split(area_info);
             let ancho_titulo = partes_info[0].width as usize;
             let caracteres_titulo: Vec<char> = nombre_actual.chars().collect();
@@ -1555,15 +1447,12 @@ fn main() -> io::Result<()> {
                 ultimo_movimiento_titulo = Instant::now();
             }
 
-            let titulo_visible = if caracteres_titulo.len() > ancho_titulo
-                && ancho_titulo > 0
-            {
+            let titulo_visible = if caracteres_titulo.len() > ancho_titulo && ancho_titulo > 0 {
                 let mut texto_scroll = caracteres_titulo.clone();
                 texto_scroll.extend("     ".chars());
 
                 if ultimo_movimiento_titulo.elapsed() >= Duration::from_millis(85) {
-                    desplazamiento_titulo =
-                        (desplazamiento_titulo + 1) % texto_scroll.len();
+                    desplazamiento_titulo = (desplazamiento_titulo + 1) % texto_scroll.len();
 
                     ultimo_movimiento_titulo = Instant::now();
                 }
@@ -1576,30 +1465,18 @@ fn main() -> io::Result<()> {
                 nombre_actual.clone()
             };
 
-            let informacion = Paragraph::new(vec![
-                Line::from(titulo_visible),
-                Line::from(" "),
-            ])
-            .style(Style::default().fg(color_portada))
-            .alignment(Alignment::Center);
-
+            let informacion = Paragraph::new(vec![Line::from(titulo_visible), Line::from(" ")])
+                .style(Style::default().fg(color_portada))
+                .alignment(Alignment::Center);
 
             f.render_widget(informacion, partes_info[0]);
 
             let segundos_actual = tiempo_actual as u64;
             let segundos_total = duracion_total as u64;
 
-            let tiempo = format!(
-                "{:02}:{:02}",
-                segundos_actual / 60,
-                segundos_actual % 60
-            );
+            let tiempo = format!("{:02}:{:02}", segundos_actual / 60, segundos_actual % 60);
 
-            let total = format!(
-                "{:02}:{:02}",
-                segundos_total / 60,
-                segundos_total % 60
-            );
+            let total = format!("{:02}:{:02}", segundos_total / 60, segundos_total % 60);
 
             let ancho_barra = (partes_info[1].width as usize).saturating_sub(16);
 
@@ -1617,12 +1494,7 @@ fn main() -> io::Result<()> {
                 "─".repeat(ancho_barra.saturating_sub(llenos))
             );
 
-            let texto_progreso = format!(
-                "{:<5} {} {:>5}",
-                tiempo,
-                barra,
-                total
-            );
+            let texto_progreso = format!("{:<5} {} {:>5}", tiempo, barra, total);
 
             let progreso = Paragraph::new(texto_progreso)
                 .style(Style::default().fg(color_portada))
@@ -1630,109 +1502,131 @@ fn main() -> io::Result<()> {
 
             f.render_widget(progreso, partes_info[1]);
 
-            // VISUALIZADOR 
+            // VISUALIZADOR
 
-        let wave = Block::default()
-            .title(" AUDIO VISUALIZER ")
-            .borders(Borders::ALL)
-            .border_style(
-                Style::default().fg(color_portada)
-            );
+            let wave = Block::default()
+                .title(" AUDIO VISUALIZER ")
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(color_portada));
 
-        let area_wave = wave.inner(paneles[0]);
+            let area_wave = wave.inner(paneles[0]);
 
-        f.render_widget(wave, paneles[0]);
+            f.render_widget(wave, paneles[0]);
 
-        let cantidad = (area_wave.width as usize / 2).min(32);
-        let altura = area_wave.height as usize;
-        let mut filas = vec![String::new(); altura];
-        if !espectro_actual.is_empty() && cantidad > 0 {
-            let ahora = Instant::now();
-            let dt = ahora
-                .duration_since(ultimo_frame_wave)
-                .as_secs_f32()
-                .clamp(0.004, 0.08);
-            ultimo_frame_wave = ahora;
-            if alturas_suaves.len() != cantidad {
-                alturas_suaves = vec![0.0; cantidad];
-                velocidades_barras = vec![0.0; cantidad];
-            }
-            let maximo = espectro_actual
-                .iter()
-                .map(|(_, valor)| valor.abs())
-                .fold(0.0_f32, f32::max)
-                .max(0.000001);
-            let k = 38.0_f32;
-            let zeta = 0.62_f32;
-            let c = 2.0 * k.sqrt() * zeta;
-            for i in 0..cantidad {
-                let inicio = i * espectro_actual.len() / cantidad;
-                let fin = ((i + 1) * espectro_actual.len() / cantidad)
-                    .max(inicio + 1)
-                    .min(espectro_actual.len());
-                let pico = espectro_actual[inicio..fin]
+            let cantidad = (area_wave.width as usize / 2).min(32);
+            let altura = area_wave.height as usize;
+            let mut filas = vec![String::new(); altura];
+            if !espectro_actual.is_empty() && cantidad > 0 {
+                let ahora = Instant::now();
+                let dt = ahora
+                    .duration_since(ultimo_frame_wave)
+                    .as_secs_f32()
+                    .clamp(0.004, 0.08);
+                ultimo_frame_wave = ahora;
+                if alturas_suaves.len() != cantidad {
+                    alturas_suaves = vec![0.0; cantidad];
+                    velocidades_barras = vec![0.0; cantidad];
+                }
+                let maximo = espectro_actual
                     .iter()
                     .map(|(_, valor)| valor.abs())
-                    .fold(0.0_f32, f32::max);
-                let normalizado = (pico / maximo).clamp(0.0, 1.0);
-                let objetivo = ((normalizado * 3.0).sqrt() * altura as f32)
-                    .clamp(0.0, altura as f32);
-                let aceleracion =
-                    k * (objetivo - alturas_suaves[i])
-                    - c * velocidades_barras[i];
-                velocidades_barras[i] += aceleracion * dt;
-                alturas_suaves[i] += velocidades_barras[i] * dt;
-                alturas_suaves[i] = alturas_suaves[i]
-                    .clamp(0.0, altura as f32);
-            }
-            for fila in 0..altura {
-                for nivel in &alturas_suaves {
-                    let alto = nivel.round() as usize;
+                    .fold(0.0_f32, f32::max)
+                    .max(0.000001);
+                let k = 38.0_f32;
+                let zeta = 0.62_f32;
+                let c = 2.0 * k.sqrt() * zeta;
+                for i in 0..cantidad {
+                    let inicio = i * espectro_actual.len() / cantidad;
+                    let fin = ((i + 1) * espectro_actual.len() / cantidad)
+                        .max(inicio + 1)
+                        .min(espectro_actual.len());
+                    let pico = espectro_actual[inicio..fin]
+                        .iter()
+                        .map(|(_, valor)| valor.abs())
+                        .fold(0.0_f32, f32::max);
+                    let normalizado = (pico / maximo).clamp(0.0, 1.0);
+                    let objetivo =
+                        ((normalizado * 3.0).sqrt() * altura as f32).clamp(0.0, altura as f32);
+                    let aceleracion =
+                        k * (objetivo - alturas_suaves[i]) - c * velocidades_barras[i];
+                    velocidades_barras[i] += aceleracion * dt;
+                    alturas_suaves[i] += velocidades_barras[i] * dt;
+                    alturas_suaves[i] = alturas_suaves[i].clamp(0.0, altura as f32);
+                }
+                for fila in 0..altura {
+                    for nivel in &alturas_suaves {
+                        let alto = nivel.round() as usize;
 
-                    if fila >= altura.saturating_sub(alto) {
-                        filas[fila].push_str("█ ");
-                    } else {
-                        filas[fila].push_str("  ");
+                        if fila >= altura.saturating_sub(alto) {
+                            filas[fila].push_str("█ ");
+                        } else {
+                            filas[fila].push_str("  ");
+                        }
                     }
                 }
             }
-        }
-        let visualizador = Paragraph::new(filas.join("\n"))
-            .style(Style::default().fg(color_portada))
-            .alignment(Alignment::Center);
+            let visualizador = Paragraph::new(filas.join("\n"))
+                .style(Style::default().fg(color_portada))
+                .alignment(Alignment::Center);
 
-        f.render_widget(visualizador, area_wave);
+            f.render_widget(visualizador, area_wave);
 
             // CONTROLES
 
-            let controles = Paragraph::new(
-                "[j] Prev  [k] Down [i] Up  [l] Next  [Space] Play  [/] Search"
-            )
-            .style(
-                Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Black)
-            )
-            .alignment(Alignment::Center);
+            let controles =
+                Paragraph::new("[j] Prev  [k] Down [i] Up  [l] Next  [Space] Play  [/] Search")
+                    .style(Style::default().fg(Color::White).bg(Color::Black))
+                    .alignment(Alignment::Center);
 
             f.render_widget(controles, secciones[3]);
 
             // BARRA INFERIOR
 
-            let estado = Paragraph::new(
-                "[Q] to quit | [Space] play/pause | [m] Switch mode | [s] YouTube"
-            )
-            .style(
-                Style::default().fg(Color::Gray)
-            );
+            let estado =
+                Paragraph::new("   [Q] to quit | [H] Help | [m] Switch mode | [s] YouTube")
+                    .style(Style::default().fg(Color::Gray));
 
             f.render_widget(estado, secciones[4]);
+            if mostrar_ayuda {
+                let area = f.area();
+
+                let popup_area = centered_rect(70, 75, area);
+
+                f.render_widget(Clear, popup_area);
+
+                let ayuda = Paragraph::new(
+                    "[Q] Quit\n\
+                     [M] Switch mode\n\
+                     [V] YouTube Player\n\
+                     [S] YouTube Search\n\
+                     [/] Local Search\n\
+                     [I / Up] Previous item\n\
+                     [K / Down] Next item\n\
+                     [J] Previous track\n\
+                     [L] Next track\n\
+                     [Space] Play / Pause\n\
+                     [A] Auto play\n\
+                     [R] Shuffle\n\
+                     [H / Esc] Close help"
+                )
+                .block(
+                    Block::default()
+                        .title(" Keyboard Shortcuts ")
+                        .borders(Borders::ALL)
+                        .border_type(BorderType::Rounded)
+                        .border_style(Style::default().fg(color_portada))
+                        .style(Style::default().bg(Color::Black)),
+                )
+                .style(Style::default().fg(Color::White))
+                .alignment(Alignment::Center);
+
+                f.render_widget(ayuda, popup_area);
+            }
 
         })?;
 
         // TECLAS DE CONTROL
 
-         
         let evento = if let Some(k) = tecla_pendiente.take() {
             Some(Event::Key(k))
         } else if event::poll(Duration::from_millis(16))? {
@@ -1743,13 +1637,144 @@ fn main() -> io::Result<()> {
         if let Some(evento) = evento {
             match evento {
                 Event::Key(key) => {
-                    if matches!(modo, Modo::Search) {
-                        let key = if key.code == KeyCode::Char(' ') && !resultados_youtube.is_empty() {
-                            crossterm::event::KeyEvent::new(KeyCode::Enter, key.modifiers)
-                        } else {
-                            key
-                        };
+                    if mostrar_ayuda {
                         match key.code {
+                            KeyCode::Char('h') | KeyCode::Char('H') | KeyCode::Esc => {
+                                mostrar_ayuda = false;
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
+
+                    if !busqueda_activa
+                        && !matches!(modo, Modo::Search | Modo::SearchPlay)
+                        && matches!(key.code, KeyCode::Char('h') | KeyCode::Char('H'))
+                    {
+                        mostrar_ayuda = true;
+                        continue;
+                    }
+                    if matches!(modo, Modo::Search | Modo::SearchPlay) {
+                        match key.code {
+                            KeyCode::Enter if matches!(modo,Modo::SearchPlay) && ! resultados_youtube.is_empty() => {
+                                if let Some(resultado) = resultados_youtube.get(seleccion_youtube) {
+                                    let url = format!("https://youtu.be/{}", resultado.id);
+                                    let titulo = resultado.titulo.clone();
+                                    let duracion =
+                                        youtube_player::duracion_segundos(&resultado.duracion);
+
+                                    if let Some(activo) = audio_activo.take() {
+                                        activo.store(false, Ordering::Relaxed);
+                                    }
+
+                                    let activo = Arc::new(AtomicBool::new(true));
+                                    let pausado = Arc::new(AtomicBool::new(false));
+
+                                    audio_activo = Some(Arc::clone(&activo));
+                                    audio_pausado = Some(Arc::clone(&pausado));
+
+                                    reproduccion_youtube = true;
+                                    tiempo_actual = 0.0;
+                                    duracion_total = duracion;
+                                    nombre_actual = titulo.clone();
+                                    portada_estado = None;
+                                    portada_desktop = None;
+
+                                    color_inicio = color_portada;
+                                    color_objetivo = Color::White;
+                                    inicio_transicion = Instant::now();
+
+                                    if !resultado.miniatura.is_empty() {
+                                        let respuesta = std::process::Command::new("curl")
+                                            .args([
+                                                "-L",
+                                                "-sS",
+                                                "--fail",
+                                                "--max-time",
+                                                "15",
+                                                "--",
+                                                &resultado.miniatura,
+                                            ])
+                                            .output();
+
+                                        if let Ok(respuesta) = respuesta {
+                                            if respuesta.status.success() {
+                                                if let Ok(imagen) = image::load_from_memory(&respuesta.stdout) {
+                                                    let mut colores = std::collections::HashMap::new();
+
+                                                    for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels() {
+                                                        let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
+                                                        let lum = (r as u32 * 3 + g as u32 * 6 + b as u32) / 10;
+
+                                                        if lum < 25 || lum > 235 {
+                                                            continue;
+                                                        }
+
+                                                        *colores.entry((r, g, b)).or_insert(0usize) += 1;
+                                                    }
+
+                                                    let elegido = colores
+                                                        .iter()
+                                                        .map(|(&(r, g, b), &n)| {
+                                                            let max = r.max(g).max(b) as f32;
+                                                            let min = r.min(g).min(b) as f32;
+                                                            let sat = if max > 0.0 {
+                                                                (max - min) / max
+                                                            } else {
+                                                                0.0
+                                                            };
+
+                                                            let peso = n as f32 * (0.2 + sat);
+                                                            ((r, g, b), peso)
+                                                        })
+                                                        .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+                                                        .map(|(c, _)| c);
+
+                                                    if let Some((r, g, b)) = elegido {
+                                                        color_objetivo =
+                                                            ui_desktop::saturar(Color::Rgb(r, g, b), 0.5, 0.55);
+                                                    }
+
+                                                    portada_aspecto =
+                                                        imagen.width() as f32 / imagen.height().max(1) as f32;
+
+                                                    let recortada =
+                                                        recortar_centrado(imagen.clone(), aspecto_panel_desktop());
+
+                                                    portada_desktop = Some(picker.new_resize_protocol(recortada));
+                                                    portada_estado = Some(picker.new_resize_protocol(imagen));
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    rpc_update(
+                                        &mut rpc,
+                                        &nombre_actual,
+                                        tiempo_actual,
+                                        duracion_total,
+                                        false,
+                                    );
+
+                                    let tx_progreso_audio = tx_progreso.clone();
+                                    let tx_fin_audio = tx_fin.clone();
+                                    let tx_audio=tx.clone();
+
+                                    std::thread::spawn(move || {
+                                        youtube_player::reproducir(
+                                            url,
+                                            activo,
+                                            pausado,
+                                            tx_progreso_audio,
+                                            tx_fin_audio,
+                                            duracion,
+                                            tx_audio,
+                                        );
+                                    });
+
+                                    modo = modo_anterior;
+                                }
+                            }
                             KeyCode::Char(c) => {
                                 consulta_youtube.push(c);
                                 resultados_youtube.clear();
@@ -1780,27 +1805,30 @@ fn main() -> io::Result<()> {
                                             buscando_youtube = false;
                                         }
                                     }
-                                } else if let Some(resultado) = resultados_youtube.get(seleccion_youtube) {
-                                    let url = format!("https://youtu.be/{}", resultado.id);
-                                    let solicitud = serde_json::json!({
-                                        "url": &url,
-                                        "destino": &ruta_musica,
-                                        "cookies": &ruta_cookies
-                                    });
-
-                                    if writeln!(entrada_downloader, "{}", solicitud)
-                                        .and_then(|_| entrada_downloader.flush())
-                                        .is_ok()
+                                } else if matches!(modo, Modo::Search) {
+                                    if let Some(resultado) =
+                                        resultados_youtube.get(seleccion_youtube)
                                     {
-                                        url_descarga = url;
-                                        descargando = true;
-                                        progreso_descarga = 0.0;
-                                        estado_descarga = "Starting download...".to_string();
-                                        modo = Modo::Download;
+                                        let url = format!("https://youtu.be/{}", resultado.id);
+                                        let solicitud = serde_json::json!({
+                                            "url": &url,
+                                            "destino": &ruta_musica,
+                                            "cookies": &ruta_cookies
+                                        });
+
+                                        if writeln!(entrada_downloader, "{}", solicitud)
+                                            .and_then(|_| entrada_downloader.flush())
+                                            .is_ok()
+                                        {
+                                            url_descarga = url;
+                                            descargando = true;
+                                            progreso_descarga = 0.0;
+                                            estado_descarga = "Starting download...".to_string();
+                                            modo = Modo::Download;
+                                        }
                                     }
                                 }
                             }
-
                             KeyCode::Up => {
                                 if seleccion_youtube > 0 {
                                     seleccion_youtube -= 1;
@@ -1876,59 +1904,67 @@ fn main() -> io::Result<()> {
                             seleccion_youtube = 0;
                             buscando_youtube = false;
                         }
+                        KeyCode::Char('v') if !matches!(modo, Modo::Download) => {
+                            modo_anterior = modo;
+                            modo = Modo::SearchPlay;
+                            consulta_youtube.clear();
+                            resultados_youtube.clear();
+                            seleccion_youtube = 0;
+                            buscando_youtube = false;
+                        }
                         KeyCode::Char('/') if !matches!(modo, Modo::Download) => {
                             busqueda_activa = true;
                             consulta.clear();
                             seleccion_busqueda = 0;
                         }
-                        codigo if matches!(modo, Modo::Download) => {
-                            match codigo {
-                                KeyCode::Char(c) => {
-                                    url_descarga.push(c);
-                                }
+                        codigo if matches!(modo, Modo::Download) => match codigo {
+                            KeyCode::Char(c) => {
+                                url_descarga.push(c);
+                            }
 
-                                KeyCode::Backspace => {
-                                    url_descarga.pop();
-                                }
-                                KeyCode::Enter => {
-                                    if descargando {
-                                        estado_descarga = "Download already in progress.".to_string();
-                                    } else {
-                                        let valida = url::Url::parse(&url_descarga)
-                                            .map(|url| {
-                                                matches!(url.scheme(), "http" | "https")
-                                                    && url.host_str().is_some()
-                                            })
-                                            .unwrap_or(false);
+                            KeyCode::Backspace => {
+                                url_descarga.pop();
+                            }
+                            KeyCode::Enter => {
+                                if descargando {
+                                    estado_descarga = "Download already in progress.".to_string();
+                                } else {
+                                    let valida = url::Url::parse(&url_descarga)
+                                        .map(|url| {
+                                            matches!(url.scheme(), "http" | "https")
+                                                && url.host_str().is_some()
+                                        })
+                                        .unwrap_or(false);
 
-                                        if valida {
-                                            descargando = true;
-                                            progreso_descarga = 0.0;
-                                            estado_descarga = "Starting download...".to_string();
+                                    if valida {
+                                        descargando = true;
+                                        progreso_descarga = 0.0;
+                                        estado_descarga = "Starting download...".to_string();
                                         let solicitud = serde_json::json!({
                                             "url": &url_descarga,
                                             "destino": &ruta_musica,
                                             "cookies": &ruta_cookies
                                         });
 
-                                        if let Err(error) = writeln!(entrada_downloader, "{}", solicitud)
-                                            .and_then(|_| entrada_downloader.flush())
+                                        if let Err(error) =
+                                            writeln!(entrada_downloader, "{}", solicitud)
+                                                .and_then(|_| entrada_downloader.flush())
                                         {
                                             descargando = false;
-                                            estado_descarga = format!("Failed to send download: {}", error);
+                                            estado_descarga =
+                                                format!("Failed to send download: {}", error);
                                         }
-                                        } else {
-                                            estado_descarga = "Invalid URL.".to_string();
-                                        }
+                                    } else {
+                                        estado_descarga = "Invalid URL.".to_string();
                                     }
                                 }
-                                KeyCode::Esc => {
-                                    modo = Modo::Full;
-                                }
-
-                                _ => {}
                             }
-                        }
+                            KeyCode::Esc => {
+                                modo = Modo::Full;
+                            }
+
+                            _ => {}
+                        },
                         KeyCode::Char('q') => {
                             run = false;
                             if let Some(activo) = audio_activo.take() {
@@ -1962,7 +1998,8 @@ fn main() -> io::Result<()> {
                                 Modo::Compact => {
                                     let home = std::env::var("HOME").unwrap_or_default();
 
-                                    let descargas = if std::env::var_os("TERMUX_VERSION").is_some() {
+                                    let descargas = if std::env::var_os("TERMUX_VERSION").is_some()
+                                    {
                                         format!("{home}/storage/downloads")
                                     } else {
                                         format!("{home}/Downloads")
@@ -1981,6 +2018,7 @@ fn main() -> io::Result<()> {
 
                                 Modo::Download => Modo::Full,
                                 Modo::Search => Modo::Full,
+                                Modo::SearchPlay => Modo::Full,
                             };
                         }
                         KeyCode::Char('i') | KeyCode::Up => {
@@ -2010,25 +2048,32 @@ fn main() -> io::Result<()> {
                         KeyCode::Char('r') => {
                             aleatorio = !aleatorio;
                         }
-                        KeyCode::Char(c) if matches!(modo, Modo::Download) => { 
+                        KeyCode::Char(c) if matches!(modo, Modo::Download) => {
                             url_descarga.push(c);
                         }
 
-
                         KeyCode::Char(' ')
-                            | KeyCode::Char('j')
-                            | KeyCode::Char('J')
-                            | KeyCode::Char('l')
-                            | KeyCode::Char('L') => {
-
+                        | KeyCode::Char('j')
+                        | KeyCode::Char('J')
+                        | KeyCode::Char('l')
+                        | KeyCode::Char('L') => {
                             if key.code == KeyCode::Char(' ') {
-                                let es_actual = !biblioteca.is_empty()
-                                    && biblioteca.get(seleccion).map(|s| s.as_str()) == Some(nombre_actual.as_str());
+                                let es_actual = reproduccion_youtube
+                                    || (!biblioteca.is_empty()
+                                        && biblioteca.get(seleccion).map(|s| s.as_str())
+                                            == Some(nombre_actual.as_str()));
+
                                 if es_actual {
                                     if let Some(pausado) = &audio_pausado {
                                         let estado = pausado.load(Ordering::Relaxed);
                                         pausado.store(!estado, Ordering::Relaxed);
-                                        rpc_update(&mut rpc, &nombre_actual, tiempo_actual, duracion_total, !estado);
+                                        rpc_update(
+                                            &mut rpc,
+                                            &nombre_actual,
+                                            tiempo_actual,
+                                            duracion_total,
+                                            !estado,
+                                        );
                                         continue;
                                     }
                                 }
@@ -2060,15 +2105,17 @@ fn main() -> io::Result<()> {
                                 inicio_lista = seleccion;
                             }
 
-                            let ruta = format!(
-                                "{}/{}",
-                                ruta_musica,
-                                biblioteca[seleccion]
-                            );
+                            let ruta = format!("{}/{}", ruta_musica, biblioteca[seleccion]);
 
                             nombre_actual = biblioteca[seleccion].clone();
 
-                            rpc_update(&mut rpc, &nombre_actual, tiempo_actual, duracion_total, false);
+                            rpc_update(
+                                &mut rpc,
+                                &nombre_actual,
+                                tiempo_actual,
+                                duracion_total,
+                                false,
+                            );
 
                             if let Some(activo) = audio_activo.take() {
                                 activo.store(false, Ordering::Relaxed);
@@ -2079,7 +2126,7 @@ fn main() -> io::Result<()> {
 
                             let pausado_hilo = Arc::clone(&pausado);
                             let activo_hilo = Arc::clone(&activo);
-
+                            reproduccion_youtube = false;
                             audio_pausado = Some(pausado);
                             audio_activo = Some(activo);
 
@@ -2101,32 +2148,40 @@ fn main() -> io::Result<()> {
                                 );
                             });
 
-                            color_inicio=color_portada;
-                            color_objetivo=Color::White;
-                            inicio_transicion=Instant::now();
+                            color_inicio = color_portada;
+                            color_objetivo = Color::White;
+                            inicio_transicion = Instant::now();
                             portada_estado = None;
-            portada_desktop = None;
+                            portada_desktop = None;
 
                             if let Ok(archivo) = read_from_path(&ruta) {
                                 if let Some(tag) = archivo.primary_tag() {
                                     if let Some(portada) = tag.pictures().first() {
-                                        if let Ok(imagen) = image::load_from_memory(portada.data()) {
+                                        if let Ok(imagen) = image::load_from_memory(portada.data())
+                                        {
                                             let mut colores = std::collections::HashMap::new();
 
-                                            for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels() {
+                                            for pixel in imagen.thumbnail(50, 50).to_rgb8().pixels()
+                                            {
                                                 let (r, g, b) = (pixel[0], pixel[1], pixel[2]);
-                                                let lum = (r as u32 * 3 + g as u32 * 6 + b as u32) / 10;
+                                                let lum =
+                                                    (r as u32 * 3 + g as u32 * 6 + b as u32) / 10;
                                                 if lum < 25 || lum > 235 {
                                                     continue;
                                                 }
                                                 *colores.entry((r, g, b)).or_insert(0usize) += 1;
                                             }
 
-                                            let elegido = colores.iter()
+                                            let elegido = colores
+                                                .iter()
                                                 .map(|(&(r, g, b), &n)| {
                                                     let max = r.max(g).max(b) as f32;
                                                     let min = r.min(g).min(b) as f32;
-                                                    let sat = if max > 0.0 { (max - min) / max } else { 0.0 };
+                                                    let sat = if max > 0.0 {
+                                                        (max - min) / max
+                                                    } else {
+                                                        0.0
+                                                    };
                                                     let peso = n as f32 * (0.2 + sat);
                                                     ((r, g, b), peso)
                                                 })
@@ -2134,16 +2189,24 @@ fn main() -> io::Result<()> {
                                                 .map(|(c, _)| c);
                                             if let Some((r, g, b)) = elegido {
                                                 color_inicio = color_portada;
-                                                color_objetivo = ui_desktop::saturar(Color::Rgb(r, g, b), 0.5, 0.55);
-                                                inicio_transicion=Instant::now();
+                                                color_objetivo = ui_desktop::saturar(
+                                                    Color::Rgb(r, g, b),
+                                                    0.5,
+                                                    0.55,
+                                                );
+                                                inicio_transicion = Instant::now();
                                             }
 
-                                            portada_aspecto = imagen.width() as f32 / imagen.height().max(1) as f32;
-                                            let recortada = recortar_centrado(imagen.clone(), aspecto_panel_desktop());
-                                            portada_desktop = Some(picker.new_resize_protocol(recortada));
-                                            portada_estado = Some(
-                                                picker.new_resize_protocol(imagen)
+                                            portada_aspecto = imagen.width() as f32
+                                                / imagen.height().max(1) as f32;
+                                            let recortada = recortar_centrado(
+                                                imagen.clone(),
+                                                aspecto_panel_desktop(),
                                             );
+                                            portada_desktop =
+                                                Some(picker.new_resize_protocol(recortada));
+                                            portada_estado =
+                                                Some(picker.new_resize_protocol(imagen));
                                         }
                                     }
                                 }
@@ -2186,10 +2249,14 @@ fn main() -> io::Result<()> {
                             if let Some((bx, bw)) = ui_desktop::progreso_en(m.column, m.row) {
                                 arrastre_barra = Some((bx, bw));
                                 if duracion_total > 0.0 {
-                                    let rel = (m.column.saturating_sub(bx)) as f64 / bw.max(1) as f64;
+                                    let rel =
+                                        (m.column.saturating_sub(bx)) as f64 / bw.max(1) as f64;
                                     let rel = rel.clamp(0.0, 1.0);
                                     tiempo_actual = rel * duracion_total;
-                                    seek_ms.store((rel * duracion_total * 1000.0) as u64, Ordering::Relaxed);
+                                    seek_ms.store(
+                                        (rel * duracion_total * 1000.0) as u64,
+                                        Ordering::Relaxed,
+                                    );
                                 }
                             } else if let Some(cual) = ui_desktop::estado_en(m.column, m.row) {
                                 if cual == 0 {
@@ -2218,11 +2285,12 @@ fn main() -> io::Result<()> {
                                     3 => {
                                         modo = Modo::Download;
                                         let home = std::env::var("HOME").unwrap_or_default();
-                                        let descargas = if std::env::var_os("TERMUX_VERSION").is_some() {
-                                            format!("{home}/storage/downloads")
-                                        } else {
-                                            format!("{home}/Downloads")
-                                        };
+                                        let descargas =
+                                            if std::env::var_os("TERMUX_VERSION").is_some() {
+                                                format!("{home}/storage/downloads")
+                                            } else {
+                                                format!("{home}/Downloads")
+                                            };
                                         let ruta = format!("{descargas}/cookies.txt");
                                         ruta_cookies = if std::path::Path::new(&ruta).is_file() {
                                             Some(ruta)
@@ -2253,11 +2321,15 @@ fn main() -> io::Result<()> {
                             if let Some((bx, bw)) = arrastre_barra {
                                 if duracion_total > 0.0 {
                                     let rel = (m.column.saturating_sub(bx))
-                                        .min(bw.saturating_sub(1)) as f64
+                                        .min(bw.saturating_sub(1))
+                                        as f64
                                         / bw.max(1) as f64;
                                     let rel = rel.clamp(0.0, 1.0);
                                     tiempo_actual = rel * duracion_total;
-                                    seek_ms.store((rel * duracion_total * 1000.0) as u64, Ordering::Relaxed);
+                                    seek_ms.store(
+                                        (rel * duracion_total * 1000.0) as u64,
+                                        Ordering::Relaxed,
+                                    );
                                 }
                             }
                         }
@@ -2284,4 +2356,3 @@ fn main() -> io::Result<()> {
 
     Ok(())
 }
-

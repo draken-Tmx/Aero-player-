@@ -2,11 +2,11 @@ use crate::ui_desktop::{acento, borde, MUTED};
 use crate::AppState;
 use crate::Modo;
 use ratatui::{
-    Frame,
     layout::{Alignment, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph},
+    Frame,
 };
 
 const TABS: [(&str, &str); 4] = [

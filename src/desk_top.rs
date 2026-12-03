@@ -28,7 +28,11 @@ fn parsear_nombre(nombre: &str) -> (String, String) {
     }
 }
 
-fn texto_estado(aleatorio: bool, automatico: bool, acento_color: ratatui::style::Color) -> Line<'static> {
+fn texto_estado(
+    aleatorio: bool,
+    automatico: bool,
+    acento_color: ratatui::style::Color,
+) -> Line<'static> {
     let on_off = |valor: bool| if valor { "on" } else { "off" };
 
     Line::from(vec![
@@ -94,7 +98,10 @@ fn logo(state: &AppState, ancho: u16) -> Vec<Line<'static>> {
         let sat = (s + 0.2).min(1.0);
         let val = (0.55 + 0.2 * onda + 0.3 * brillo).clamp(0.5, 1.0);
         let mut color = hsv_a_rgb(hue, sat, val);
-        let chispa = ((ahora * 25.0) as i64 + i as i64 * 13).wrapping_mul(2654435761).unsigned_abs() % 11;
+        let chispa = ((ahora * 25.0) as i64 + i as i64 * 13)
+            .wrapping_mul(2654435761)
+            .unsigned_abs()
+            % 11;
         if chispa == 0 {
             color = Color::Rgb(255, 255, 255);
         }
@@ -111,7 +118,11 @@ fn logo(state: &AppState, ancho: u16) -> Vec<Line<'static>> {
         let barrido = ((t * 1.6 - ahora * 3.0).rem_euclid(1.0) - 0.5).abs();
         let b = (1.0 - barrido * 2.6).clamp(0.0, 1.0);
         let pulso = ((ahora * 9.0 + t * 12.0).sin() * 0.5 + 0.5) * 0.35;
-        let c = mezcla(panel2(state.color_portada), base, (b + pulso).clamp(0.0, 1.0));
+        let c = mezcla(
+            panel2(state.color_portada),
+            base,
+            (b + pulso).clamp(0.0, 1.0),
+        );
         linea_decor.push(Span::styled("─", Style::default().fg(c)));
     }
 
@@ -145,19 +156,32 @@ pub fn draw(f: &mut Frame, area: Rect, state: &AppState) {
     .alignment(Alignment::Center);
     f.render_widget(centro, columnas[1]);
 
-    let linea_estado = texto_estado(state.aleatorio, state.automatico, acento(state.color_portada));
-    let ancho_estado: u16 = linea_estado.spans.iter().map(|sp| sp.content.chars().count() as u16).sum();
+    let linea_estado = texto_estado(
+        state.aleatorio,
+        state.automatico,
+        acento(state.color_portada),
+    );
+    let ancho_estado: u16 = linea_estado
+        .spans
+        .iter()
+        .map(|sp| sp.content.chars().count() as u16)
+        .sum();
     let inicio_x = columnas[2].x + columnas[2].width.saturating_sub(ancho_estado);
     let fila_estado = columnas[2].y;
 
     let corte = inicio_x + 16;
     let hits = vec![
         (inicio_x, corte, fila_estado, fila_estado + 1, 0u8),
-        (corte, inicio_x + ancho_estado, fila_estado, fila_estado + 1, 1u8),
+        (
+            corte,
+            inicio_x + ancho_estado,
+            fila_estado,
+            fila_estado + 1,
+            1u8,
+        ),
     ];
     crate::ui_desktop::registrar_estado(hits);
 
-    let derecha = Paragraph::new(vec![linea_estado, Line::from("")])
-        .alignment(Alignment::Right);
+    let derecha = Paragraph::new(vec![linea_estado, Line::from("")]).alignment(Alignment::Right);
     f.render_widget(derecha, columnas[2]);
 }

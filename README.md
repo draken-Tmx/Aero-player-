@@ -28,6 +28,7 @@ Características
 - Progreso de descarga en tiempo real.
 - Descargador persistente en Python para evitar iniciar el proceso en cada descarga.
 - Discord Rich Presence nativo sin login: muestra la cancion, artista, progreso y portada de YouTube en el perfil.(Solo en Pc Nativo) 
+- Escuchar musica directamente de Youtube. (Streaming)
 
 ## Compatibilidad
 
@@ -72,6 +73,7 @@ En desktop las teclas son:
 - `m`: ir a Downloads y volver.
 - `r`: aleatorio, `a`: auto avance.
 - Click izquierdo: seleccionar y reproducir, cambiar de tab o mover el seek.
+- `h`: Consulta todas las teclas.
 
 Full Mode
 

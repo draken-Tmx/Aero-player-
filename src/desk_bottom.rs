@@ -18,10 +18,7 @@ fn formato_tiempo(segundos: f64) -> String {
 }
 
 pub fn draw(f: &mut Frame, area: Rect, state: &AppState) {
-    let fila = Rect {
-        height: 1,
-        ..area
-    };
+    let fila = Rect { height: 1, ..area };
     let columnas = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Min(0), Constraint::Length(14)])

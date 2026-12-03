@@ -1,10 +1,10 @@
 use crate::ui_desktop::{acento, borde, panel, MUTED, TEXT};
 use crate::AppState;
 use ratatui::{
-    Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     widgets::{Block, Borders, Paragraph},
+    Frame,
 };
 use ratatui_image::StatefulImage;
 
@@ -23,9 +23,11 @@ pub fn draw(f: &mut Frame, area: Rect, state: &mut AppState) {
         ])
         .split(area);
 
-    let titulo = Paragraph::new("AERO")
-        .alignment(Alignment::Center)
-        .style(Style::default().fg(acento(state.color_portada)).add_modifier(Modifier::BOLD));
+    let titulo = Paragraph::new("AERO").alignment(Alignment::Center).style(
+        Style::default()
+            .fg(acento(state.color_portada))
+            .add_modifier(Modifier::BOLD),
+    );
     f.render_widget(titulo, bloques[1]);
 
     if let Some(logo) = state.logo_estado.as_mut() {
@@ -71,5 +73,4 @@ pub fn draw(f: &mut Frame, area: Rect, state: &mut AppState) {
         .alignment(Alignment::Center)
         .style(Style::default().fg(acento(state.color_portada)));
     f.render_widget(porcentaje, bloques[6]);
-
 }

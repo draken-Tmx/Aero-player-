@@ -100,7 +100,11 @@ impl Rpc {
         let now_s = now / 1000;
         let signature = format!("{}|{}|{}|{}|{}", title, artist, album, playing, duration_ms);
         let song_changed = signature != self.last_signature;
-        let start = if playing { now_s.saturating_sub(position_ms / 1000) } else { 0 };
+        let start = if playing {
+            now_s.saturating_sub(position_ms / 1000)
+        } else {
+            0
+        };
         let seeked = playing
             && self.last_start_ms > 0
             && (start as i64 - self.last_start_ms as i64).unsigned_abs() > SEEK_TOLERANCE_MS / 1000;
@@ -110,7 +114,11 @@ impl Rpc {
         if rate_limited && !song_changed && !seeked && !heartbeat {
             return;
         }
-        if !song_changed && !seeked && !heartbeat && now.saturating_sub(self.last_sent_ms) < MIN_GAP_MS {
+        if !song_changed
+            && !seeked
+            && !heartbeat
+            && now.saturating_sub(self.last_sent_ms) < MIN_GAP_MS
+        {
             return;
         }
 
@@ -140,10 +148,16 @@ impl Rpc {
                                 }
                             });
                         }
-                        assets.insert("large_image".into(), serde_json::Value::String(url.to_string()));
+                        assets.insert(
+                            "large_image".into(),
+                            serde_json::Value::String(url.to_string()),
+                        );
                     }
                 }
-                assets.insert("large_text".into(), serde_json::Value::String(album.to_string()));
+                assets.insert(
+                    "large_text".into(),
+                    serde_json::Value::String(album.to_string()),
+                );
             }
             None => {}
         }
@@ -151,8 +165,14 @@ impl Rpc {
         let mut activity = serde_json::Map::new();
         activity.insert("type".into(), serde_json::json!(2));
         activity.insert("name".into(), serde_json::Value::String(APP_NAME.into()));
-        activity.insert("details".into(), serde_json::Value::String(title.to_string()));
-        activity.insert("state".into(), serde_json::Value::String(artist.to_string()));
+        activity.insert(
+            "details".into(),
+            serde_json::Value::String(title.to_string()),
+        );
+        activity.insert(
+            "state".into(),
+            serde_json::Value::String(artist.to_string()),
+        );
         let mut ts = serde_json::Map::new();
         if let Some(s) = start_ts {
             ts.insert("start".into(), serde_json::json!(s));
@@ -168,7 +188,7 @@ impl Rpc {
         }
         activity.insert(
             "buttons".into(),
-            serde_json::json!([{"label": "Listen now", "url": "https://music.youtube.com/"}])
+            serde_json::json!([{"label": "Listen now", "url": "https://music.youtube.com/"}]),
         );
 
         let payload = serde_json::json!({
@@ -221,7 +241,11 @@ pub fn youtube_id(filename: &str) -> Option<String> {
     let parts: Vec<&str> = filename.split('.').collect();
     if parts.len() >= 3 {
         let id = parts[parts.len() - 2];
-        if id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        if id.len() == 11
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
             return Some(id.to_string());
         }
     }
@@ -277,17 +301,30 @@ fn resolve_asset(url: &str, token: &str) -> Option<String> {
     let body = format!(r#"{{"urls":["{}"]}}"#, clean);
     let out = Command::new("curl")
         .args([
-            "-s", "-m", "8",
-            "-X", "POST",
-            &format!("https://discord.com/api/v9/applications/{}/external-assets", CLIENT_ID),
-            "-H", &format!("Authorization: Bearer {}", token),
-            "-H", "Content-Type: application/json",
-            "-d", &body,
+            "-s",
+            "-m",
+            "8",
+            "-X",
+            "POST",
+            &format!(
+                "https://discord.com/api/v9/applications/{}/external-assets",
+                CLIENT_ID
+            ),
+            "-H",
+            &format!("Authorization: Bearer {}", token),
+            "-H",
+            "Content-Type: application/json",
+            "-d",
+            &body,
         ])
         .output()
         .ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let json: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let path = json.as_array()?.first()?.get("external_asset_path")?.as_str()?;
+    let path = json
+        .as_array()?
+        .first()?
+        .get("external_asset_path")?
+        .as_str()?;
     Some(format!("mp:{}", path))
 }
