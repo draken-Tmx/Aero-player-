@@ -261,6 +261,10 @@ target/release/aero-player
 ``````
 ---
 
+## Licencia
+
+Este proyecto está bajo la licencia MIT. Ver el archivo [LICENSE](LICENSE) para más detalles.
+
 Aero Player se encuentra en desarrollo. Se irán incorporando nuevas funciones y mejoras con el tiempo.
 
 draken-Tmx
